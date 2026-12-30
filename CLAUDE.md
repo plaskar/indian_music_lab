@@ -11,17 +11,18 @@ A Python toolkit for learning Hindustani and Carnatic talas and ragas. It synthe
 | `code/hindustani_ragas.py` (`hr`) | 10 ragas, 22-shruti ratios, meend/andolan/kan/murki | `render_raga_showcase`, `parse_root_hz` |
 | `code/carnatic_ragas.py` (`cr`) | 10 ragas, 16 swarasthanas, kattai roots, gamakas | `render_raga_showcase`, `parse_shruti_hz` |
 | `code/audio_to_musescore.py` (`a2m`) | Audio or bols to MusicXML + MIDI; also a CLI | `transcribe_to_musescore`, `bols_to_musescore` |
-| `indian_music_student_walkthrough.ipynb` | Lessons 1-6, imports all five modules | |
+| `code/improvised_raga.py` (`ir`) | Rule-based raga improvisation on synthesized guitar (Yaman by default); also a CLI | `improvise_raga`, `generate_improvisation`, `notes_to_text` |
+| `indian_music_student_walkthrough.ipynb` | Lessons 1-6, imports the five modules above except `improvised_raga` | |
 | `code/strip_notebook_outputs.py` | Git filter, see below | |
 | `output/music/`, `output/musescore/` | Generated audio / generated scores (git-ignored) | |
 
 All code goes in `code/`; keep the project root clean. The folder is put on `sys.path` (the notebook's setup cell does this) and modules are imported by plain name. Don't add an `__init__.py` or `import code`: that name belongs to a standard library module.
 
-The five modules above do not import each other. Small DSP helpers (`_lowpass`, tanpura, note parsing) are duplicated in each, so a fix in one may be needed in its sibling. Each tala and raga module also has `list_*()` and `describe_*()`, and keeps its musical data in one top-level dict (e.g. `HINDUSTANI_TALAS`).
+The tala, raga and transcription modules do not import each other; `improvised_raga.py` builds on `hr`, `ht` and `a2m`. Small DSP helpers (`_lowpass`, tanpura, note parsing) are duplicated in each, so a fix in one may be needed in its sibling. Each tala and raga module also has `list_*()` and `describe_*()`, and keeps its musical data in one top-level dict (e.g. `HINDUSTANI_TALAS`).
 
 ## Output paths
 
-- The library functions write exactly where they are told: `out_file` is a full path, `out_prefix` is a path without extension. They do not create folders. If omitted, files go to the current directory; this also applies to the CLI without `--out`.
+- The library functions write exactly where they are told: `out_file` is a full path, `out_prefix` is a path without extension. They do not create folders. If omitted, files go to the current directory; this also applies to the `audio_to_musescore.py` CLI without `--out`. `improvised_raga.improvise_raga` and its CLI are the exception: they default to `output/` and create it.
 - The notebook's setup cell creates both output folders and defines `music_path("x.wav")` and `score_path("x")`. Use these for anything new in the notebook, so nothing lands in the project root.
 - Paths are relative to the notebook's folder, which also keeps it working in Google Colab.
 

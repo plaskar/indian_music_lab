@@ -11,6 +11,7 @@ A modular, hands-on Python toolkit for exploring **Hindustani & Carnatic Talas a
 | `code/hindustani_ragas.py` | 10 Hindustani Ragas (Yaman, Bhairav, Bhupali, Malkauns, Darbari Kanada, Bhimpalasi, Bageshri, Desh, Marwa, Bhairavi) with selectable root `Sa` (`"C#4"`, `"D3"`, Hz), 22-shruti ratios, Arohana/Avarohana, and continuous-pitch **Meend, Andolan, Kan-Swar & Murki** ornaments. |
 | `code/carnatic_ragas.py` | 10 Carnatic Ragas (Mayamalavagowla, Kalyani, Shankarabharanam, Mohanam, Hamsadhwani, Kharaharapriya, Todi, Kambhoji, Charukesi, Abheri) with selectable `Sa` or Carnatic **Kattai** (`"1.5 kattai"`, `"2 kattai"`), 16-swarasthana ratios, and **Kampita, Jaru, Nokku, Sphurita & Odukkal** gamakas. |
 | `code/audio_to_musescore.py` | Transcribe recorded melodies (`--mode melody`), percussion (`--mode percussion`), or full polyphonic songs (`--mode polyphonic` via Spotify `basic-pitch`) into `.musicxml` and `.mid` files that open directly in **MuseScore**. Also includes `bols_to_musescore()` to turn any bol/konnakol pattern into readable sheet music! |
+| `code/improvised_raga.py` | Composes an improvised guitar piece in a Hindustani raga (default: Yaman): scale up and down, improvised tala cycles with accented rhythms, and a closing tihai. Writes `.wav`, `.musicxml` and `.mid` into `output/`. |
 | `indian_music_student_walkthrough.ipynb` | Interactive student walkthrough notebook importing all modules with runnable audio players and MuseScore export demos. |
 
 ## Quick Start (Ubuntu / Linux)
@@ -26,6 +27,13 @@ jupyter notebook indian_music_student_walkthrough.ipynb
 # Or transcribe an audio recording from the terminal:
 python3 code/audio_to_musescore.py my_guitar_riff.wav --mode melody --bpm 110 --time-sig 4/4
 python3 code/audio_to_musescore.py my_tabla_take.wav --mode percussion --bpm 136 --time-sig 7/8
+```
+
+### Improvise a Raga on Guitar
+
+```bash
+python3 code/improvised_raga.py                                  # Yaman, 6 cycles, 90 bpm
+python3 code/improvised_raga.py --cycles 8 --bpm 110 --density 0.8 --seed random
 ```
 
 ### Optional Upgrades (MP3 Export & Full Polyphonic Songs)

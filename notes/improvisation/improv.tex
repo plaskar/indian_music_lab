@@ -1,0 +1,578 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{textcomp}
+\usepackage{mathpazo}
+\usepackage[scaled=0.92]{helvet}
+\renewcommand{\ttdefault}{txtt}
+\usepackage{amsmath}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{microtype}
+\usepackage{parskip}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[colorlinks=true,linkcolor=ink2,urlcolor=ink2]{hyperref}
+
+\definecolor{ink}{HTML}{191919}
+\definecolor{ink2}{HTML}{1757AC}
+\definecolor{muted}{HTML}{666666}
+\definecolor{rule}{HTML}{D5D5D5}
+\definecolor{band}{HTML}{EFEFEF}
+\definecolor{cAcc}{HTML}{1757AC}
+\definecolor{cPlain}{HTML}{84B9F3}
+\definecolor{cFree}{HTML}{CCE3FD}
+\definecolor{cMotif}{HTML}{BFEDE4}
+\definecolor{cRef}{HTML}{FCDCCB}
+\definecolor{cTih}{HTML}{FCE9BF}
+\color{ink}
+
+\setlist{itemsep=2pt,topsep=2pt}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\renewcommand{\arraystretch}{1.15}
+\newcommand{\fn}[1]{\texttt{#1}}
+\newcommand{\sw}[1]{\texttt{#1}}
+\newcommand{\up}{\textquotesingle}
+\lstset{basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces=true,
+  upquote=true,frame=leftline,framerule=1.5pt,rulecolor=\color{cPlain},
+  framesep=8pt,xleftmargin=12pt,aboveskip=8pt,belowskip=8pt,showstringspaces=false}
+
+\title{\vspace{-1.8cm}\bfseries How \texttt{improvised\_raga.py} improvises}
+\author{Indian Music Lab}
+\date{30 December 2026\vspace{-0.4cm}}
+
+\begin{document}
+\maketitle
+
+\section{The idea in one page}
+
+The program writes a short solo guitar piece in a raga, set to a tala. There is no recording and
+no trained model behind it. It is a \emph{rule-based composer}: random choices are made at every
+turn, but only among options that the rules allow, and the options that sound better are made
+more likely.
+
+Four ideas explain most of the code:
+
+\begin{enumerate}
+  \item \textbf{Rhythm first, pitch second.} A phrase starts as a list of note lengths. Only then
+        are pitches found for it.
+  \item \textbf{Phrases are built backwards.} The program picks the note on which a phrase should
+        \emph{come to rest}, then works out which notes lead to it.
+  \item \textbf{Try everything, score it, keep the best.} For each rhythm it tries nine melodic
+        shapes on every possible resting note, gives each a score plus a little luck, and keeps the winner.
+  \item \textbf{One number, \texttt{energy}, shapes the whole piece.} It rises to a climax and falls again,
+        and it controls speed, register and loudness together.
+\end{enumerate}
+
+The work happens in three stages. Everything musical is decided in the first; the other two only
+turn the finished list of notes into files.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[every node/.style={font=\small},
+  box/.style={draw=rule,line width=0.8pt,rounded corners=3pt,align=center,inner sep=6pt,minimum height=1.35cm},
+  ar/.style={-{Stealth[length=5pt]},line width=0.8pt,color=muted}]
+\node[box,fill=band] (in) {raga, tala, sa\\cycles, bpm\\density, seed\\adventure};
+\node[box,fill=cFree,right=0.55cm of in] (gen) {\textbf{1. Compose}\\\fn{generate\_}\\\fn{improvisation}};
+\node[box,right=0.55cm of gen] (ev) {list of\\note events};
+\node[box,fill=cFree,above right=0.0cm and 0.7cm of ev] (syn) {\textbf{2. Play}\\\fn{render\_guitar}};
+\node[box,fill=cFree,below right=0.0cm and 0.7cm of ev] (sco) {\textbf{3. Notate}\\\fn{write\_musicxml},\\\fn{write\_midi}};
+\node[box,right=0.6cm of sco] (xml) {\texttt{.musicxml}\\\texttt{.mid}};
+\node[box] (wav) at (xml |- syn) {\texttt{.wav}};
+\draw[ar] (in)--(gen); \draw[ar] (gen)--(ev);
+\draw[ar] (ev.east)--(syn.west); \draw[ar] (ev.east)--(sco.west);
+\draw[ar] (syn)--(wav); \draw[ar] (sco)--(xml);
+\end{tikzpicture}
+\caption{\fn{improvise\_raga} runs all three stages. You can also call stage 1 alone to get only the notes.}
+\end{figure}
+
+All examples below are real output of the default settings: Yaman, teental, 6 cycles, 90 bpm,
+seed 42.
+
+\section{How notes and time are represented}
+
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Thing} & \textbf{In the code} \\
+\midrule
+Time & Whole \emph{steps}. One step is a 16th note, and one matra is 4 steps. A teental cycle is
+       16 matras, so 64 steps. At 90 bpm a step lasts $60/90/4 = 0.167$ s. \\
+Pitch & Semitones above Sa: \sw{S}\,=\,0, \sw{G}\,=\,4, \sw{P}\,=\,7, \sw{S\up}\,=\,12, \sw{N.}\,=\,$-1$.
+       A dot marks the lower octave and an apostrophe the upper. \\
+Range & From mandra Pa ($-5$) to taar Ga ($16$), which suits the first frets of a guitar with Sa on D3. \\
+Rhythm & A list of \emph{groups}, each a list of note lengths. \texttt{[[2,1],[1,2],[2]]} means
+       $3+3+2$ steps, played as five notes. \\
+A note & A dictionary (``event''): swar, frequency, MIDI number, start, length, velocity, accent,
+       section, and an optional slide. \\
+\bottomrule
+\end{tabularx}
+
+\section{Raga rules: which note may follow which}
+
+\fn{\_raga\_scale} reads the raga's entry in \fn{hindustani\_ragas.py} and builds two
+\emph{ladders}, one from the arohana and one from the avarohana, repeated into the neighbouring
+octaves. Rising moves climb the first; falling moves go down the second. In Yaman:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+Up (arohana):     & \sw{N. \ R \ G \ M \ D \ N \ S\up} \quad (no \sw{S} after \sw{N.}, no \sw{P}) \\
+Down (avarohana): & \sw{S\up{} N \ D \ P \ M \ G \ R \ S} \quad (every note) \\
+\end{tabular}
+\end{center}
+
+This is how the output keeps a feature of Yaman without any special case for it: Pa is skipped on
+the way up and heard on the way down. \fn{\_step(pitch, move, ladder)} performs one such move, and
+returns \texttt{None} when the ladder runs out.
+
+The same function also lists the \emph{resting notes}, with a weight for how strongly
+phrases are drawn to each: vadi (\sw{G}) 2.0, samvadi (\sw{N}) 1.5, \sw{S} 1.0 and \sw{P} 1.0.
+
+\section{Making a phrase}
+
+\subsection{Step 1: the rhythm}
+
+\fn{\_make\_rhythm(length, rate, syncopation)} fills a given number of steps in two moves.
+
+\textbf{Split into accent groups} (\fn{\_group\_sizes}). With probability \fn{syncopation} the
+length is built on threes, such as $3+3+2$ or $3+3+3+3+4$; otherwise it is split into straight groups of 8 and 4.
+Slow phrases use the same patterns at double size, such as $6+6+4$.
+Threes against a four-step matra are what make the accents pull against the beat.
+
+\textbf{Fill each group with a cell.} \fn{\_CELLS} lists the ways to fill each group size. A group of 3 can be
+\texttt{[3]}, \texttt{[2,1]}, \texttt{[1,2]} or \texttt{[1,1,1]}. The target speed is
+\fn{rate}, in notes per step, and a cell's chance falls quickly as it moves away from that target:
+\[
+  \text{weight} = e^{-12\,\left|\,\text{notes}/\text{size} \;-\; \text{rate}\,\right|}
+\]
+
+\begin{center}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Chance of each cell & \texttt{[3]} & \texttt{[2,1]} & \texttt{[1,2]} & \texttt{[1,1,1]} \\
+\midrule
+rate 0.41 (early in the piece) & 81\% & 10\% & 10\% & 0\% \\
+rate 0.70 (nearing the climax) & 1\% & 48\% & 48\% & 2\% \\
+rate 0.85 (climax) & 1\% & 28\% & 28\% & 43\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The last group is always a single note, usually a longer one, so that every phrase has somewhere to land.
+A sister function, \fn{\_rhythm\_with\_count}, repeats this up to 300 times until the rhythm has an
+exact number of notes. It is used when the notes are already fixed, as with the pakad.
+
+\subsection{Step 2: a shape}
+
+A shape is a list of moves on the ladder, one fewer than there are notes
+(\fn{\_shape\_moves}).
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule
+\textbf{Shape} & \textbf{Moves} & \textbf{Example, 3+3+2, landing on G} \\
+\midrule
+\fn{arch} & up, then down & \sw{R G M P M G} \\
+\fn{valley} & down, then up & \sw{G R S N. R G} \\
+\fn{rise}, \fn{fall} & one direction only & \sw{S\up{} N D P M G} (fall) \\
+\fn{hover} & circles around one place & \sw{N. R S N. R G} \\
+\fn{zigzag\_up}, \fn{\_down} & two forward, one back & \sw{D P M P M G} (down) \\
+\fn{palta\_up}, \fn{\_down} & one small figure per group, each starting a step further on & \sw{P G M G R G} (down) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Step 3: walk backwards from the landing note}
+
+\fn{\_line\_to} takes a landing note and a shape and applies the moves in reverse. Here is the phrase
+that the program chose for the second vibhag of cycle 4. Its rhythm has nine notes, so an \fn{arch} is
+four moves up and four down. It lands on \sw{G}:
+
+\begin{center}
+\begin{tikzpicture}[x=1.25cm,y=0.27cm,every node/.style={font=\small}]
+\foreach \y/\n in {2/R,4/G,6/M,7/P,9/D,11/N}
+  {\draw[rule] (-0.4,\y)--(8.4,\y); \node[text=muted,left] at (-0.5,\y) {\sw{\n}};}
+\draw[cAcc,line width=1.2pt] (0,2)--(1,4)--(2,6)--(3,9)--(4,11);
+\draw[cPlain,line width=1.2pt] (4,11)--(5,9)--(6,7)--(7,6)--(8,4);
+\foreach \x/\y/\n in {0/2/R,1/4/G,2/6/M,3/9/D,4/11/N,5/9/D,6/7/P,7/6/M}
+  \node[circle,fill=white,draw=muted,inner sep=1.2pt,minimum size=14pt,font=\footnotesize] at (\x,\y) {\sw{\n}};
+\node[circle,fill=cAcc,text=white,inner sep=1.2pt,minimum size=14pt,font=\footnotesize] at (8,4) {\sw{G}};
+\node[text=ink] at (0.9,9.6) {rising: no \sw{P}};
+\node[text=ink] at (7.0,9.6) {falling: \sw{P} appears};
+\draw[-{Stealth[length=5pt]},muted,line width=0.8pt] (8,-0.3)--(0,-0.3)
+  node[midway,below,text=muted] {order in which the code finds the notes};
+\end{tikzpicture}
+\end{center}
+
+If any move falls off the ladder, the whole line is rejected.
+There is one exception to ``up uses the arohana'': a palta stays on a single ladder throughout, because
+in a figure like \sw{N D P}, \sw{D P M} the step back up only restarts the falling pattern.
+
+\subsection{Step 4: score every candidate}
+
+\fn{\_choose\_phrase} tries each of the nine shapes on every resting note in the current register, drops
+the ones that leave the register, and scores the rest:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}rX@{}}
+\toprule
+\textbf{Score} & \textbf{Reason} \\
+\midrule
+$+1.0$ to $+2.0$ & weight of the landing note (vadi is highest) \\
+$\pm$ luck & a random number, normally distributed with spread 0.9 \\
+$-0.15$ per semitone & average pitch is away from the middle of the register \\
+$-1.5$ each & same shape as the phrase just before; landing on the note that was just played \\
+$+1.5 \times \text{energy}$ & the shape is a palta, so sequences appear as the music heats up \\
+$-2.0$ & a \fn{hover} of more than six notes, which would go nowhere \\
+$-1.0$ & starts by repeating the previous note \\
+$-0.1$ per semitone & leap from the previous note, plus a further $-1.0$ per semitone beyond 5 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+If the note that follows the phrase is known, the join to it is scored in the same way as the last two rows.
+If nothing fits at all, the register is widened by two semitones on each side and the search runs again.
+
+For the phrase above there were 36 candidates (9 shapes on \sw{S}, \sw{G}, \sw{P}, \sw{N}), of which
+8 stayed inside the register. These are the three best before luck is added:
+
+\begin{center}
+\begin{tabular}{@{}llr@{}}
+\toprule
+\textbf{Candidate} & \textbf{Notes} & \textbf{Score without luck} \\
+\midrule
+\fn{arch} to \sw{G} (chosen) & \sw{R G M D N D P M G} & $1.66$ \\
+\fn{zigzag\_up} to \sw{N} & \sw{R G M G M P M D N} & $1.21$ \\
+\fn{hover} to \sw{G} & \sw{G M G R G M G R G} & $-0.63$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The first two are so close that another seed could easily pick the second. The third would need unusual luck.
+That balance is the heart of the ``improvisation'': poor phrases are very
+unlikely, and good ones compete.
+
+\section{Composing the whole piece}
+
+\subsection{The plan}
+
+\fn{generate\_improvisation} writes four parts in order:
+
+\begin{enumerate}
+  \item \textbf{Scale:} arohana and avarohana, one note per matra, filling whole cycles.
+  \item \textbf{Material that will return:} a motif, a refrain and a tihai are composed once and stored.
+  \item \textbf{The improvised cycles:} as many as \fn{cycles} asks for.
+  \item \textbf{A final Sa} on sam, held for four matras.
+\end{enumerate}
+
+\subsection{Material that returns}
+
+\begin{description}[style=nextline,leftmargin=1.2em]
+  \item[Motif] A $3+3+2$ rhythm (8 steps) with one shape. Only the rhythm and shape are stored, so it can be placed on
+    different notes and still be recognised. With seed 42 it appears as \sw{G S R N. S} in the theme and
+    as \sw{P G M R G} a cycle later.
+  \item[Refrain (mukhda)] A fixed phrase of 8 or 12 steps at the end of most cycles. Its target, the vadi, falls
+    on the \emph{next} sam. With seed 42 it is \sw{R G M D P M}, landing on \sw{G}.
+  \item[Tihai] The end of the pakad, played three times. See section~\ref{sec:tihai}.
+\end{description}
+
+\subsection{The energy curve}
+
+With $n$ improvised cycles numbered $c = 0 \dots n-1$, the climax comes about 70\% of the way through. Energy
+rises in a straight line from 0.1 to 1.0 there, then falls to 0.4 in the last cycle
+(given at least three cycles). Three things follow from it:
+\begin{align*}
+  \text{rate} &= (0.2 + 0.65\,\text{energy})\,(0.5 + \text{density})
+     && \text{at most 10 notes per second} \\
+  \text{lowest} &= -5 + 9\,\text{energy} && \text{the floor rises\dots} \\
+  \text{highest} &= 7 + \text{energy}\,(5 + 4\,\text{adventure}) && \text{\dots and so does the ceiling}
+\end{align*}
+
+\begin{center}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Improvised cycle $c$ & 0 & 1 & 2 & 3 & 4 & 5 \\
+Cycle of the piece & 2 & 3 & 4 & 5 & 6 & 7 \\
+Section & theme & develop & develop & develop & climax & return \\
+\midrule
+Energy & 0.10 & 0.33 & 0.55 & 0.78 & 1.00 & 0.40 \\
+Rate (notes per step) & 0.27 & 0.41 & 0.56 & 0.70 & 0.85 & 0.46 \\
+Register (semitones) & $-4$ to 8 & $-2$ to 9 & 0 to 11 & 2 to 12 & 4 to 14 & $-1$ to 10 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Figure~\ref{fig:roll} shows the result: the grey band is the register, and the notes climb with it.
+
+\begin{figure}[ht]
+\centering
+\newcommand{\nP}[3]{\fill[cPlain] (#1+0.15,#2-0.42) rectangle (#1+#3-0.25,#2+0.42);}
+\newcommand{\nA}[3]{\fill[cAcc] (#1+0.15,#2-0.42) rectangle (#1+#3-0.25,#2+0.42);}
+\newcommand{\rollnotes}{%
+\nA{0}{-1}{4}\nP{4}{2}{4}\nP{8}{4}{4}\nP{12}{6}{4}\nA{16}{9}{4}
+\nP{20}{11}{4}\nP{24}{12}{8}\nA{32}{12}{4}\nP{36}{11}{4}\nP{40}{9}{4}
+\nP{44}{7}{4}\nA{48}{6}{4}\nP{52}{4}{4}\nP{56}{2}{4}\nP{60}{0}{4}
+\nA{64}{-1}{4}\nP{68}{2}{2}\nA{70}{4}{4}\nP{74}{2}{2}\nP{76}{4}{2}
+\nA{80}{6}{2}\nP{82}{7}{2}\nA{84}{2}{4}\nP{88}{4}{1}\nP{89}{2}{1}
+\nA{90}{0}{4}\nA{98}{-1}{2}\nA{100}{4}{2}\nP{102}{0}{1}\nA{103}{2}{1}
+\nP{104}{-1}{2}\nA{106}{0}{6}\nA{116}{2}{1}\nP{117}{4}{2}\nA{119}{6}{2}
+\nP{121}{9}{1}\nA{122}{7}{3}\nP{125}{6}{3}\nA{128}{4}{8}\nA{136}{4}{1}
+\nP{137}{9}{2}\nA{139}{6}{3}\nP{142}{7}{2}\nA{146}{6}{2}\nA{148}{7}{2}
+\nP{150}{4}{1}\nA{151}{6}{1}\nP{152}{2}{2}\nA{154}{4}{6}\nA{162}{2}{2}
+\nA{164}{-3}{2}\nP{166}{-1}{2}\nP{168}{2}{4}\nP{172}{-1}{4}\nA{180}{2}{1}
+\nP{181}{4}{2}\nA{183}{6}{2}\nP{185}{9}{1}\nA{186}{7}{3}\nP{189}{6}{3}
+\nA{192}{4}{4}\nA{196}{4}{2}\nP{198}{0}{1}\nA{199}{2}{1}\nP{200}{-1}{2}
+\nA{202}{0}{6}\nA{208}{2}{2}\nP{210}{4}{1}\nA{211}{6}{2}\nP{213}{9}{1}
+\nA{214}{11}{1}\nP{215}{9}{2}\nA{217}{7}{1}\nP{218}{6}{2}\nP{220}{4}{2}
+\nA{226}{2}{2}\nA{228}{-3}{2}\nP{230}{-1}{2}\nP{232}{0}{2}\nP{234}{-1}{1}
+\nP{235}{2}{1}\nP{236}{4}{2}\nA{244}{2}{1}\nP{245}{4}{2}\nA{247}{6}{2}
+\nP{249}{9}{1}\nA{250}{7}{3}\nP{253}{6}{3}\nA{256}{4}{4}\nA{260}{4}{2}
+\nP{262}{9}{1}\nA{263}{6}{1}\nP{264}{11}{2}\nA{266}{9}{2}\nP{268}{12}{1}
+\nP{269}{11}{3}\nA{274}{9}{2}\nA{276}{12}{2}\nP{278}{9}{1}\nA{279}{11}{2}
+\nP{281}{7}{1}\nA{282}{9}{1}\nP{283}{6}{2}\nP{285}{7}{3}\nA{290}{6}{2}
+\nA{292}{7}{2}\nP{294}{4}{1}\nA{295}{6}{1}\nP{296}{2}{2}\nA{298}{4}{6}
+\nA{304}{2}{1}\nP{305}{6}{2}\nA{307}{4}{2}\nP{309}{9}{1}\nA{310}{6}{2}
+\nP{312}{11}{1}\nA{313}{9}{1}\nP{314}{12}{2}\nP{316}{11}{4}\nA{320}{12}{4}
+\nA{324}{12}{2}\nP{326}{9}{1}\nA{327}{11}{1}\nP{328}{9}{1}\nP{329}{7}{1}
+\nA{330}{9}{2}\nP{332}{6}{1}\nP{333}{7}{3}\nA{336}{7}{2}\nP{338}{4}{1}
+\nA{339}{6}{1}\nP{340}{2}{2}\nP{342}{4}{2}\nA{344}{11}{2}\nP{346}{7}{1}
+\nA{347}{9}{1}\nP{348}{6}{2}\nP{350}{7}{2}\nA{354}{6}{2}\nA{356}{11}{1}
+\nP{357}{9}{1}\nP{358}{7}{1}\nP{359}{6}{1}\nP{360}{4}{2}\nP{362}{2}{1}
+\nP{363}{0}{1}\nP{364}{4}{2}\nA{372}{2}{1}\nP{373}{4}{2}\nA{375}{6}{2}
+\nP{377}{9}{1}\nA{378}{7}{3}\nP{381}{6}{3}\nA{384}{4}{8}\nA{392}{4}{2}
+\nP{394}{0}{1}\nA{395}{2}{1}\nP{396}{-1}{2}\nP{398}{0}{2}\nA{400}{2}{4}
+\nP{404}{4}{2}\nP{406}{6}{2}\nP{408}{7}{3}\nP{411}{6}{1}\nP{412}{4}{2}
+\nA{416}{7}{2}\nP{418}{2}{2}\nP{420}{4}{1}\nP{421}{2}{3}\nA{424}{0}{4}
+\nA{428}{7}{2}\nP{430}{2}{2}\nP{432}{4}{1}\nP{433}{2}{3}\nA{436}{0}{4}
+\nA{440}{7}{2}\nP{442}{2}{2}\nP{444}{4}{1}\nP{445}{2}{3}\nA{448}{0}{16}
+}
+\newcommand{\rollgrid}[2]{% from, to
+  \foreach \y in {-1,0,4,7,11,12} \draw[rule,line width=0.3pt] (#1,\y)--(#2,\y);
+  \foreach \y/\n in {-1/N.,0/S,4/G,7/P,11/N,12/S\up}
+    \node[left,font=\scriptsize,text=muted,inner sep=2pt] at (#1,\y) {\sw{\n}};}
+\begin{tikzpicture}[x=0.0585cm,y=0.2cm]
+\begin{scope}
+  \foreach \a/\b/\l/\h in {64/128/-4/8,128/192/-2/9,192/256/0/11}
+    \fill[band] (\a,\l-0.5) rectangle (\b,\h+0.5);
+  \rollgrid{0}{256}
+  \foreach \x/\t in {0/{1: scale},64/{2: theme},128/{3: develop},192/{4: develop}}
+    {\draw[muted,line width=0.6pt] (\x,-5.5)--(\x,14.8); \node[right,font=\scriptsize,inner sep=2pt] at (\x,15.6) {\t};}
+  \begin{scope}\clip (0,-7) rectangle (256,18);\rollnotes\end{scope}
+\end{scope}
+\begin{scope}[shift={(-256,-24)}]
+  \foreach \a/\b/\l/\h in {256/320/2/12,320/384/4/14,384/448/-1/10}
+    \fill[band] (\a,\l-0.5) rectangle (\b,\h+0.5);
+  \rollgrid{256}{512}
+  \foreach \x/\t in {256/{5: develop},320/{6: climax},384/{7: return},448/{8: final Sa}}
+    {\draw[muted,line width=0.6pt] (\x,-5.5)--(\x,14.8); \node[right,font=\scriptsize,inner sep=2pt] at (\x,15.6) {\t};}
+  \begin{scope}\clip (256,-7) rectangle (512,18);\rollnotes\end{scope}
+\end{scope}
+\begin{scope}[shift={(0,-32.5)}]
+  \fill[cAcc] (0,0) rectangle (10,1); \node[right,font=\scriptsize] at (10,0.5) {accented};
+  \fill[cPlain] (55,0) rectangle (65,1); \node[right,font=\scriptsize] at (65,0.5) {not accented};
+  \fill[band] (122,-0.2) rectangle (132,1.2); \node[right,font=\scriptsize] at (132,0.5) {register allowed to free phrases};
+\end{scope}
+\end{tikzpicture}
+\caption{The whole piece for seed 42: time runs left to right, pitch upwards, and each vertical line is a sam.
+The register climbs until the climax in cycle 6, then drops. The refrain closes cycles 2, 3, 4 and 6 with the same
+picture; cycle 5 instead climbs to \sw{S\up}. Refrains, climbs and phrases leading into a known note may go outside the
+band.}
+\label{fig:roll}
+\end{figure}
+
+\subsection{What fills a cycle}
+
+\fn{\_phrase\_blocks} divides the cycle into phrase-sized blocks, normally one per vibhag. Very short vibhags are joined,
+so jhaptal's $2+3+2+3$ becomes $5+5$. What goes into the blocks depends on the kind of cycle, as
+Figure~\ref{fig:cycles} shows.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=0.195cm,y=1cm,every node/.style={font=\footnotesize,align=center}]
+\newcommand{\blk}[5]{\filldraw[fill=#4,draw=white,line width=1.6pt] (#1,#3) rectangle (#2,#3+0.85);
+  \node at ({(#1+#2)/2},#3+0.425) {#5};}
+\foreach \x/\n in {0/1,16/5,32/9,48/13} \node[text=muted] at (\x+1.2,4.25) {\n};
+\node[text=muted,left] at (-0.5,4.25) {matra};
+\node[left] at (-0.5,3.42) {Theme\\(first)};
+\blk{0}{16}{3}{cFree}{pakad, 1st half}\blk{16}{32}{3}{cFree}{pakad, 2nd half}\blk{32}{48}{3}{cMotif}{motif}\blk{52}{64}{3}{cRef}{refrain}
+\node[left] at (-0.5,2.42) {Ordinary\\cycle};
+\blk{0}{6}{2}{band}{hold}\blk{6}{16}{2}{cFree}{phrase}\blk{16}{32}{2}{cMotif}{motif (in a\\random block)}\blk{32}{48}{2}{cFree}{phrase}\blk{52}{64}{2}{cRef}{refrain}
+\node[left] at (-0.5,1.42) {Before the\\climax};
+\blk{0}{6}{1}{band}{hold}\blk{6}{16}{1}{cFree}{phrase}\blk{16}{32}{1}{cMotif}{motif (in a\\random block)}\blk{32}{48}{1}{cFree}{phrase}\blk{48}{64}{1}{cRef}{climb to \sw{S\up}}
+\node[left] at (-0.5,0.42) {Last};
+\blk{0}{6}{0}{band}{hold}\blk{6}{16}{0}{cFree}{phrase}\blk{16}{32}{0}{cMotif}{motif (in a\\random block)}\blk{32}{64}{0}{cTih}{tihai}
+\draw[muted,line width=0.8pt] (64,-0.1)--(64,4.1);
+\node[text=muted] at (64,4.3) {next sam};
+\end{tikzpicture}
+\caption{The four kinds of cycle, in teental. The climb is used only when the piece has four or more improvised cycles.}
+\label{fig:cycles}
+\end{figure}
+
+Some details make the joins sound natural:
+\begin{itemize}
+  \item \textbf{Hold on sam.} After the refrain lands, its last note rings for 4 or 8 steps before
+        anything new starts. (The longer hold is used only while energy is below 0.5.)
+  \item \textbf{Breaths.} A later phrase has a 35\% chance of opening with two silent steps and a short pick-up note
+        off the beat. A long last note has a 60\% chance of being cut two steps short.
+  \item \textbf{The motif and its answer.} If its block has room for two copies, the motif is played twice, normally from
+        different notes. Here every landing in the register is tried, the smoothest join usually wins, and the last copy must end on a
+        resting note.
+  \item \textbf{Looking ahead.} The last free phrase of a cycle knows the first note of the refrain or tihai, and is
+        scored on how smoothly it leads there.
+\end{itemize}
+
+\subsection{The tihai arithmetic}
+\label{sec:tihai}
+
+A tihai is a phrase played three times so that its last note falls on sam. \fn{\_tihai\_plan} solves for that.
+With phrase length $p$ and gap $g$, the available length must be $3p + 2g$. The code takes $p$ as about a
+quarter of the space, which leaves an equal gap twice. In teental the space is two vibhags, 32 steps, giving
+$p = 8$ and $g = 4$:
+
+\begin{center}
+\begin{tikzpicture}[x=0.36cm,y=1cm,every node/.style={font=\footnotesize}]
+\foreach \s in {0,12,24}
+  {\filldraw[fill=cTih,draw=white,line width=1.2pt] (\s,0) rectangle (\s+8,0.7); \node at (\s+4,0.35) {\sw{P - R - G R - -}};}
+\foreach \s in {8,20,32}
+  {\filldraw[fill=cAcc,draw=white,line width=1.2pt] (\s,0) rectangle (\s+4,0.7); \node[text=white] at (\s+2,0.35) {\sw{S}};}
+\draw[muted,line width=0.8pt] (32,-0.45)--(32,1.0) node[above,text=ink] {sam};
+\foreach \s in {0,8,12,20,24,32} \node[text=muted] at (\s,-0.3) [fill=white,inner sep=1pt] {\s};
+\node[text=muted,left] at (-0.8,-0.3) {step};
+\end{tikzpicture}
+\end{center}
+
+The notes come from the tail of the pakad, \sw{P R G R S}. The first two \sw{S} fill the gaps, and the third
+is the final note of the piece. Only the first note of each repeat and each \sw{S} are accented, so that the
+pattern of twelves stands out against the tala.
+
+\section{Accents, loudness and slides}
+
+\fn{add\_phrase} puts a phrase on the grid and decides its accents. Outside the tihai, a note is accented when:
+\begin{itemize}
+  \item it falls on sam or at the start of a vibhag; \emph{or}
+  \item it is the first note of its group, \emph{and} the group starts off the beat, has three or more notes, or is a pair of
+        notes filling 3 or 6 steps.
+\end{itemize}
+A closing note shorter than one matra loses the second kind of accent, because it only leads onwards. Accents then
+become loudness (MIDI velocity):
+\[
+  \text{velocity} = 58 + 16\,\text{energy} + 26\,[\text{accent}] + 8\,[\text{sam}] + \text{random}(-3 \dots 3)
+\]
+
+When a phrase ends on a note of at least 3 steps, no more than 4 semitones from the one before, there is a 40\%
+chance of a \emph{meend}: the note starts at the old pitch and glides into the new one.
+
+\section{Reading the text output}
+
+The command line prints each cycle as text, through \fn{notes\_to\_text}. This is cycle 4 of the piece, with one vibhag per line here:
+
+\begin{lstlisting}
+>G - - -  >G - S >R  N. - >S -  - - - -      hold on G, then the motif
+>R - G >M  - D >N D  - >P M -  G - _ _       the arch from section 4
+_ _ >R -  >D. - N. -  S - N. R  G - _ _      a breath, a pick-up note, a free phrase
+_ _ _ _  >R G - >M  - D >P -  - M - -        silence, then the refrain
+\end{lstlisting}
+
+Each swar, \texttt{-} or \texttt{\_} is one step: \texttt{>} marks the note after it as accented, \texttt{-} is a held note and \texttt{\_} silence. In the second line the accents fall on steps
+0, 3, 6 and 9 of a line of 16. That is the $3+3+3+3+4$ grouping, heard against a steady beat of four.
+
+\section{From notes to files}
+
+\subsection{Sound}
+
+\fn{pluck\_string} uses the \emph{Karplus--Strong} method. A short pluck is fed into a loop whose delay is exactly
+one period of the note, and each trip round the loop removes a little energy and treble. The result decays like a real string.
+
+\begin{itemize}
+  \item \textbf{Pitch:} the period is rarely a whole number of samples, so the loop adds a fractional delay to stay in tune.
+  \item \textbf{Decay:} the loop gain is set so that the fundamental fades by 60 dB in 4 seconds.
+  \item \textbf{Force:} a higher velocity gives a louder \emph{and} brighter pluck.
+  \item \textbf{Meend:} the finished note is replayed at a varying speed for up to 0.16 s, which bends its pitch.
+\end{itemize}
+
+\fn{render\_guitar} adds the notes together, then a guitar-body resonance, a small room, the tanpura and a fade-out.
+Frequencies come from the raga's just-intonation ratios, including Yaman's slightly raised tivra Ma.
+
+\subsection{Score}
+
+The MusicXML and MIDI writers are borrowed from \fn{audio\_to\_musescore.py}. Since the notes are already on a 16th-note
+grid, nothing is lost in timing. Pitches become ordinary 12-tone notes, so the shrutis and slides exist only in the
+\texttt{.wav}. \fn{\_tidy\_score} then sets a guitar clef and cleans up tied notes.
+
+\section{Using the controls}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Control} & \textbf{What it changes} \\
+\midrule
+\fn{seed} & All random choices. The same seed \emph{with the same settings} gives the same piece. \\
+\fn{density} & The target \fn{rate}, so the number of notes. \\
+\fn{adventure} & The ceiling of the register, and \fn{syncopation} $= 0.3 + 0.6\,\text{adventure}$. \\
+\fn{cycles} & The length, and with it where the climax falls. \\
+\fn{bpm} & The tempo. Above 150 it also starts to limit how dense the rhythm can be. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+To see how much the two musical controls matter, I generated 50 seeds for each setting (Yaman, teental, 6 cycles)
+and averaged over the improvised cycles, without scale and tihai:
+
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & \textbf{at 0} & \textbf{at 0.5} & \textbf{at 1} \\
+\midrule
+\fn{density}: number of notes & 116 & 151 & 178 \\
+\fn{adventure}: accents that fall off the beat & 47\% & 56\% & 61\% \\
+\fn{adventure}: highest note, semitones above Sa & 12.5 & 13.6 & 15.2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Good first experiments:
+\begin{lstlisting}[language=bash]
+python3 code/improvised_raga.py --seed 7                      # a different piece
+python3 code/improvised_raga.py --density 0 --adventure 0     # calmer, closer to the beat
+python3 code/improvised_raga.py --density 1 --adventure 1     # busy and syncopated
+\end{lstlisting}
+
+\section{Limits worth knowing}
+
+\begin{itemize}
+  \item \textbf{The raga rules apply inside phrases.} Between phrases, the code only discourages large leaps. It does not check
+        the join against the arohana or avarohana.
+  \item \textbf{The phrasing was designed for Yaman.} The other nine ragas compose without errors in all ten talas, but
+        their characteristic phrases enter only through the pakad quote and the tihai.
+  \item \textbf{Short talas get less variety.} Jhaptal, rupak, dadra and keherwa have only two blocks per cycle. One is
+        taken by the refrain, climb or tihai, and the other always holds the motif (or, in the theme, the pakad), so
+        the free phrases of section 4 appear only as the climb.
+  \item \textbf{It does not listen or learn.} Memory is limited to the last note, the last shape and the stored material.
+\end{itemize}
+
+\section*{Appendix: where to find each step}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Function} & \textbf{Job} \\
+\midrule
+\fn{\_raga\_scale}, \fn{\_step} & ladders, resting notes, one move on a ladder \\
+\fn{\_group\_sizes}, \fn{\_make\_rhythm} & accent groups, then note lengths \\
+\fn{\_rhythm\_with\_count} & a rhythm with an exact number of notes \\
+\fn{\_shape\_moves}, \fn{\_line\_to} & a shape as moves; the backwards walk \\
+\fn{\_choose\_phrase} & scores all candidates and keeps the best \\
+\fn{\_phrase\_blocks}, \fn{\_tihai\_plan} & divide the cycle; tihai arithmetic \\
+\fn{generate\_improvisation} & composes the piece (holds \fn{add\_note} and \fn{add\_phrase}) \\
+\fn{notes\_to\_text} & prints the piece as swar text \\
+\fn{pluck\_string}, \fn{render\_guitar} & one string; the full recording \\
+\fn{\_tidy\_score}, \fn{improvise\_raga} & score clean-up; the all-in-one function \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\end{document}
