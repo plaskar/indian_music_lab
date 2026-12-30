@@ -1,0 +1,24 @@
+# Generated audio and scores (regenerate them by running the notebook).
+# To commit one on purpose: git add -f path/to/file
+/output/
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.m4a
+*.mid
+*.midi
+*.musicxml
+*.mxl
+*.mscz
+*.mscx
+
+# Python / Jupyter / editors
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+.vscode/
+.idea/
+.DS_Store
