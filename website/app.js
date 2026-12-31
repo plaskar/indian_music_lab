@@ -1,7 +1,8 @@
-/* Indian Music Lab — Raga & Tala Improviser Frontend */
+/* Indian Music Lab — Raga & Tala Improviser Frontend (Setup -> Studio Two-Stage UI) */
 
 const state = {
   lang: (typeof localStorage !== "undefined" && localStorage.getItem("iml_lang")) || "en",
+  mode: "setup", // "setup" | "studio"
   catalog: null,
   tradition: "hindustani",
   selectedRaga: { hindustani: "yaman", carnatic: "kalyani" },
@@ -13,6 +14,8 @@ const state = {
   activeNoteIdx: -1,
   clientBlobUrls: [],
   spessa: null,
+  previewingRaga: false,
+  previewingTala: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -51,6 +54,17 @@ function beatUnitLabel(label) {
   return label;
 }
 
+function updatePreviewButtons() {
+  document.querySelectorAll(".js-preview-raga").forEach((btn) => {
+    btn.textContent = state.previewingRaga ? t("stopPreview") : t("previewRaga");
+    btn.classList.toggle("is-previewing", state.previewingRaga);
+  });
+  document.querySelectorAll(".js-preview-tala").forEach((btn) => {
+    btn.textContent = state.previewingTala ? t("stopPreview") : t("previewTala");
+    btn.classList.toggle("is-previewing", state.previewingTala);
+  });
+}
+
 function applyLanguage(lang) {
   if (!window.IML_I18N || !window.IML_I18N[lang]) lang = "en";
   state.lang = lang;
@@ -58,9 +72,10 @@ function applyLanguage(lang) {
   document.documentElement.lang = lang;
   document.title = t("pageTitle");
 
-  $("brand-mark").textContent = t("brandMark");
-  $("brand-title").textContent = t("brandTitle");
-  $("brand-sub").textContent = t("brandSub");
+  document.querySelectorAll(".js-brand-mark").forEach((el) => { el.textContent = t("brandMark"); });
+  document.querySelectorAll(".js-brand-title").forEach((el) => { el.textContent = t("brandTitle"); });
+  document.querySelectorAll(".js-brand-sub").forEach((el) => { el.textContent = t("brandSub"); });
+  document.querySelectorAll(".js-client-status").forEach((el) => { el.textContent = t("clientReady"); });
 
   document.querySelectorAll(".lang-btn").forEach((b) => {
     const active = b.dataset.lang === lang;
@@ -72,16 +87,10 @@ function applyLanguage(lang) {
     el.textContent = t(el.dataset.i18n);
   });
 
-  $("empty-main").innerHTML = t("emptyMain");
-  $("empty-sub").textContent = t("emptySub");
+  updatePreviewButtons();
 
-  if (!$("btn-preview-tala").disabled) {
-    $("btn-preview-tala").textContent = t("previewTala");
-  }
-
-  $("server-status").textContent = t("clientReady");
   if (state.catalog) {
-    renderSidebar();
+    renderSelectors();
     renderSelectionDetails();
   }
   if (state.lastData) {
@@ -97,28 +106,53 @@ function applyLanguage(lang) {
   }
 }
 
+function setViewMode(mode) {
+  state.mode = mode === "studio" ? "studio" : "setup";
+  const root = $("app-root");
+  const isStudio = state.mode === "studio";
+
+  root.classList.toggle("mode-setup", !isStudio);
+  root.classList.toggle("mode-studio", isStudio);
+  $("setup-view").classList.toggle("hidden", isStudio);
+  $("studio-view").classList.toggle("hidden", !isStudio);
+
+  // Move single-source-of-truth parameter and mixer DOM blocks cleanly
+  const paramsGroup = $("params-group");
+  const mixerGroup = $("mixer-group");
+  if (isStudio) {
+    $("sidebar-params-slot").appendChild(paramsGroup);
+    $("studio-mixer-slot").appendChild(mixerGroup);
+  } else {
+    $("setup-params-slot").appendChild(paramsGroup);
+    $("setup-mixer-slot").appendChild(mixerGroup);
+    $("btn-back-to-piece").classList.toggle("hidden", !state.lastData);
+  }
+
+  hideError();
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
 function init() {
   initSpessaPlayer();
   bindUI();
   applyLanguage(state.lang);
 
-  // Bootstrap directly from bundled JS catalog (100% client-side, zero server required)
   if (window.IML_CATALOG) {
     state.catalog = window.IML_CATALOG;
-    renderSidebar();
+    renderSelectors();
     renderSelectionDetails();
   }
   syncVolumeControls();
-  $("server-dot").classList.add("ok");
-  $("server-status").textContent = t("clientReady");
+  setViewMode("setup");
 }
 
 function syncVolumeControls() {
-  let dronePct = Number($("ctrl-drone-vol").value);
-  let tablaPct = Number($("ctrl-tabla-vol").value);
+  // Option A calibrated scale: 50% = comfortable sweet spot from user feedback
+  let dronePct = 50;
+  let tablaPct = 50;
   try {
-    const savedD = localStorage.getItem("iml_drone_vol");
-    const savedT = localStorage.getItem("iml_tabla_vol");
+    const savedD = localStorage.getItem("iml_drone_vol_v2");
+    const savedT = localStorage.getItem("iml_tabla_vol_v2");
     if (savedD !== null && !Number.isNaN(Number(savedD))) dronePct = Math.max(0, Math.min(100, Number(savedD)));
     if (savedT !== null && !Number.isNaN(Number(savedT))) tablaPct = Math.max(0, Math.min(100, Number(savedT)));
   } catch {}
@@ -178,11 +212,81 @@ function fmtTime(sec) {
   return `${m}:${String(r).padStart(2, "0")}`;
 }
 
+function stopAllPreviews() {
+  if (state.spessa) {
+    state.spessa.stopRagaPreview();
+    state.spessa.stopTalaPreview();
+  }
+  state.previewingRaga = false;
+  state.previewingTala = false;
+  updatePreviewButtons();
+}
+
 function bindUI() {
-  // Language switcher (EN / HI / BN)
+  // Language switchers (both Setup and Studio views)
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.addEventListener("click", () => applyLanguage(btn.dataset.lang));
   });
+
+  // Tradition tabs (Hindustani / Carnatic)
+  document.querySelectorAll(".trad-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const trad = btn.dataset.tradition;
+      if (trad === state.tradition) return;
+      stopAllPreviews();
+      state.tradition = trad;
+      document.querySelectorAll(".trad-btn").forEach((b) => {
+        const active = b.dataset.tradition === trad;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      renderSelectors();
+      renderSelectionDetails();
+    });
+  });
+
+  // Raga & Tala dropdown selectors
+  $("sel-raga").addEventListener("change", (e) => {
+    stopAllPreviews();
+    state.selectedRaga[state.tradition] = e.target.value;
+    renderSelectionDetails();
+  });
+
+  $("sel-tala").addEventListener("change", (e) => {
+    stopAllPreviews();
+    state.selectedTala[state.tradition] = e.target.value;
+    renderSelectionDetails();
+  });
+
+  // Raga & Tala Preview buttons (both Setup and Studio sidebar)
+  document.querySelectorAll(".js-preview-raga").forEach((btn) => {
+    btn.addEventListener("click", previewRaga);
+  });
+  document.querySelectorAll(".js-preview-tala").forEach((btn) => {
+    btn.addEventListener("click", previewTala);
+  });
+
+  // Navigation between Setup & Studio
+  $("btn-change-setup").addEventListener("click", () => {
+    stopAllPreviews();
+    if (state.spessa && state.spessa.isPlaying) state.spessa.pause();
+    setViewMode("setup");
+  });
+  $("btn-mobile-setup").addEventListener("click", () => {
+    stopAllPreviews();
+    if (state.spessa && state.spessa.isPlaying) state.spessa.pause();
+    setViewMode("setup");
+  });
+  $("btn-back-to-piece").addEventListener("click", () => {
+    stopAllPreviews();
+    if (state.lastData) setViewMode("studio");
+  });
+
+  // Generate / Regenerate triggers
+  $("btn-generate").addEventListener("click", generatePiece);
+  $("btn-generate-bottom").addEventListener("click", generatePiece);
+  $("btn-regenerate").addEventListener("click", generatePiece);
+  $("btn-mobile-regen").addEventListener("click", generatePiece);
 
   // SpessaSynth transport & SoundFont controls
   $("btn-spessa-play").addEventListener("click", async () => {
@@ -190,6 +294,7 @@ function bindUI() {
     if (state.spessa.isPlaying) {
       state.spessa.pause();
     } else {
+      stopAllPreviews();
       await state.spessa.play();
     }
   });
@@ -233,6 +338,8 @@ function bindUI() {
       if (wasPlaying) await state.spessa.play();
     }
   });
+
+  // Live Drone & Tabla toggles + calibrated volume sliders
   $("ctrl-drone").addEventListener("change", (e) => {
     $("ctrl-drone-vol").disabled = !e.target.checked;
     if (state.spessa) state.spessa.setDroneEnabled(e.target.checked);
@@ -240,7 +347,7 @@ function bindUI() {
   $("ctrl-drone-vol").addEventListener("input", (e) => {
     const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
     $("val-drone-vol").textContent = `${pct}%`;
-    try { localStorage.setItem("iml_drone_vol", String(pct)); } catch {}
+    try { localStorage.setItem("iml_drone_vol_v2", String(pct)); } catch {}
     if (state.spessa) state.spessa.setDroneVolume(pct / 100);
   });
   $("ctrl-tabla").addEventListener("change", (e) => {
@@ -250,9 +357,10 @@ function bindUI() {
   $("ctrl-tabla-vol").addEventListener("input", (e) => {
     const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
     $("val-tabla-vol").textContent = `${pct}%`;
-    try { localStorage.setItem("iml_tabla_vol", String(pct)); } catch {}
+    try { localStorage.setItem("iml_tabla_vol_v2", String(pct)); } catch {}
     if (state.spessa) state.spessa.setTablaVolume(pct / 100);
   });
+
   $("btn-load-sf").addEventListener("click", () => $("input-local-sf").click());
   $("input-local-sf").addEventListener("change", async (e) => {
     const file = e.target.files && e.target.files[0];
@@ -264,50 +372,36 @@ function bindUI() {
     }
   });
 
-  // Client-side WAV export on click
-  $("dl-wav").addEventListener("click", async (e) => {
+  // Compact 24 kHz mono WAV export (fast, zero main-thread hang)
+  $("dl-audio").addEventListener("click", async (e) => {
     if (!state.lastData) return;
     e.preventDefault();
     if (!state.spessa) return;
-    const link = $("dl-wav");
+    const link = $("dl-audio");
     const origText = link.textContent;
     link.textContent = "⏳ Rendering WAV...";
+    link.style.pointerEvents = "none";
     try {
       state.spessa.includeDrone = $("ctrl-drone").checked;
       state.spessa.includeTabla = $("ctrl-tabla").checked;
-      const blob = await state.spessa.exportWavBlob();
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
+      const result = await state.spessa.exportAudioBlob();
+      if (!result || !result.blob) return;
+      const url = URL.createObjectURL(result.blob);
       const a = document.createElement("a");
       const m = state.lastMeta || { raga: "raga", tala: "tala", seed: "0" };
       const instTag = ({ 24: "nylon", 25: "steel", 26: "jazz", 104: "sitar" })[state.spessa.program] || `gm${state.spessa.program}`;
       a.href = url;
-      a.download = `improv_${m.raga}_${m.tala}_${instTag}_seed${m.seed}.wav`;
+      a.download = `improv_${m.raga}_${m.tala}_${instTag}_seed${m.seed}.${result.ext}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch (err) {
-      showError(`WAV export failed: ${err.message}`);
+      showError(`Audio export failed: ${err.message}`);
     } finally {
       link.textContent = origText;
+      link.style.pointerEvents = "";
     }
-  });
-
-  // Tradition tabs
-  document.querySelectorAll(".trad-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const trad = btn.dataset.tradition;
-      if (trad === state.tradition) return;
-      state.tradition = trad;
-      document.querySelectorAll(".trad-btn").forEach((b) => {
-        const active = b.dataset.tradition === trad;
-        b.classList.toggle("active", active);
-        b.setAttribute("aria-selected", String(active));
-      });
-      renderSidebar();
-      renderSelectionDetails();
-    });
   });
 
   // Range controls
@@ -329,18 +423,12 @@ function bindUI() {
     $("ctrl-seed").value = String(Math.floor(1 + Math.random() * 999999));
   });
 
-  // Generate button
-  $("btn-generate").addEventListener("click", generatePiece);
-
-  // Preview tala button
-  $("btn-preview-tala").addEventListener("click", previewTala);
-
-  // View tabs (Live Swar Flow vs Live Note Flow vs Guitar Tablature vs Cycle Text Grid)
+  // View tabs (Live Swar Flow / Live Note Flow / Guitar Tablature / Cycle Text Grid)
   document.querySelectorAll(".view-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       const view = tab.dataset.view;
-      document.querySelectorAll(".view-tab").forEach((t) =>
-        t.classList.toggle("active", t.dataset.view === view)
+      document.querySelectorAll(".view-tab").forEach((tb) =>
+        tb.classList.toggle("active", tb.dataset.view === view)
       );
       $("view-flow").classList.toggle("hidden", view !== "flow");
       $("view-notes").classList.toggle("hidden", view !== "notes");
@@ -386,56 +474,33 @@ function getActiveRaga() {
 function getActiveTala() {
   const list = state.catalog[state.tradition].talas;
   const key = state.selectedTala[state.tradition];
-  return list.find((t) => t.key === key) || list[0];
+  return list.find((tl) => tl.key === key) || list[0];
 }
 
-function renderSidebar() {
+function renderSelectors() {
   const data = state.catalog[state.tradition];
   const activeRagaKey = state.selectedRaga[state.tradition];
   const activeTalaKey = state.selectedTala[state.tradition];
 
-  $("raga-count").textContent = String(data.ragas.length);
-  $("tala-count").textContent = String(data.talas.length);
-
-  const ragaList = $("raga-list");
-  ragaList.innerHTML = "";
+  const ragaSel = $("sel-raga");
+  ragaSel.innerHTML = "";
   data.ragas.forEach((r) => {
-    const li = document.createElement("li");
-    li.className = "catalog-item" + (r.key === activeRagaKey ? " active" : "");
-    li.setAttribute("role", "option");
-    li.setAttribute("aria-selected", String(r.key === activeRagaKey));
-    const sub = state.tradition === "hindustani"
-      ? `${r.thaat} · ${r.prahar}`
-      : `${r.classification}`;
-    li.innerHTML = `
-      <div class="catalog-item-name">${escapeHtml(ragaDisplayName(r))}</div>
-      <div class="catalog-item-sub">${escapeHtml(sub)}</div>
-    `;
-    li.addEventListener("click", () => {
-      state.selectedRaga[state.tradition] = r.key;
-      renderSidebar();
-      renderSelectionDetails();
-    });
-    ragaList.appendChild(li);
+    const opt = document.createElement("option");
+    opt.value = r.key;
+    const sub = state.tradition === "hindustani" ? r.thaat : r.classification.split(" ")[0];
+    opt.textContent = `${ragaDisplayName(r)} — ${sub}`;
+    if (r.key === activeRagaKey) opt.selected = true;
+    ragaSel.appendChild(opt);
   });
 
-  const talaList = $("tala-list");
-  talaList.innerHTML = "";
-  data.talas.forEach((t) => {
-    const li = document.createElement("li");
-    li.className = "catalog-item" + (t.key === activeTalaKey ? " active" : "");
-    li.setAttribute("role", "option");
-    li.setAttribute("aria-selected", String(t.key === activeTalaKey));
-    li.innerHTML = `
-      <div class="catalog-item-name">${escapeHtml(talaDisplayName(t))}</div>
-      <div class="catalog-item-sub">${t.beats} ${escapeHtml(beatUnitLabel(t.beat_label))} · ${escapeHtml(t.structure)}</div>
-    `;
-    li.addEventListener("click", () => {
-      state.selectedTala[state.tradition] = t.key;
-      renderSidebar();
-      renderSelectionDetails();
-    });
-    talaList.appendChild(li);
+  const talaSel = $("sel-tala");
+  talaSel.innerHTML = "";
+  data.talas.forEach((tl) => {
+    const opt = document.createElement("option");
+    opt.value = tl.key;
+    opt.textContent = `${talaDisplayName(tl)} (${tl.beats} ${beatUnitLabel(tl.beat_label)})`;
+    if (tl.key === activeTalaKey) opt.selected = true;
+    talaSel.appendChild(opt);
   });
 }
 
@@ -447,35 +512,59 @@ function renderSelectionDetails() {
   const tName = talaDisplayName(tala);
   const bUnit = beatUnitLabel(tala.beat_label);
 
-  $("active-tradition-badge").textContent = isHind ? t("badgeNorth") : t("badgeSouth");
-  $("active-tala-badge").textContent = `${tName} · ${tala.beats} ${bUnit}`;
-  $("active-raga-name").textContent = rName;
-  $("active-raga-meta").textContent = isHind
+  const metaText = isHind
     ? t("thaatMeta", { thaat: raga.thaat, prahar: raga.prahar })
     : `${raga.classification}`;
-
-  $("raga-vadi-tag").textContent = isHind
+  const vadiText = isHind
     ? t("vadiTag", { vadi: raga.vadi, samvadi: raga.samvadi })
     : t("jeevaTag", { swaras: (raga.jeeva_swaras || []).join(", ") });
 
-  $("label-arohana").textContent = isHind ? t("arohana") : t("arohanam");
-  $("label-avarohana").textContent = isHind ? t("avarohana") : t("avarohanam");
-  $("label-pakad").textContent = isHind ? t("pakadLabel") : t("sancharaLabel");
+  // Labels shared across Setup and Studio sidebar
+  document.querySelectorAll(".js-label-arohana").forEach((el) => {
+    el.textContent = isHind ? t("arohana") : t("arohanam");
+  });
+  document.querySelectorAll(".js-label-avarohana").forEach((el) => {
+    el.textContent = isHind ? t("avarohana") : t("avarohanam");
+  });
+  document.querySelectorAll(".js-label-pakad").forEach((el) => {
+    el.textContent = isHind ? t("pakadLabel") : t("sancharaLabel");
+  });
+  document.querySelectorAll(".js-tala-pattern-label").forEach((el) => {
+    el.textContent = isHind ? t("thekaLabel") : t("konnakolLabel");
+  });
 
+  // Setup cards
+  $("raga-vadi-tag").textContent = vadiText;
+  $("setup-raga-meta").textContent = metaText;
   renderChips($("raga-arohana"), raga.arohana, "swar-chip");
   renderChips($("raga-avarohana"), raga.avarohana, "swar-chip");
   renderChips($("raga-pakad"), raga.pakad, "swar-chip");
   $("raga-rasa").textContent = raga.rasa || "";
 
-  $("tala-card-title").textContent = tName;
   $("tala-structure").textContent = `${tala.beats} ${bUnit} (${tala.structure})`;
   $("tala-default-bpm").textContent = t("typicalBpm", { bpm: tala.default_bpm });
-  $("tala-pattern-label").textContent = isHind ? t("thekaLabel") : t("konnakolLabel");
   renderChips($("tala-pattern"), (tala.pattern || []).slice(0, 32), "bol-chip");
   $("tala-notes").textContent = tala.notes || "";
+
+  // Studio left sidebar summary + mobile compact bar
+  $("side-tradition-badge").textContent = isHind ? t("badgeNorth") : t("badgeSouth");
+  $("side-raga-name").textContent = rName;
+  $("side-raga-meta").textContent = metaText;
+  $("side-raga-vadi").textContent = vadiText;
+  renderChips($("side-raga-arohana"), raga.arohana, "swar-chip");
+  renderChips($("side-raga-avarohana"), raga.avarohana, "swar-chip");
+  renderChips($("side-raga-pakad"), raga.pakad, "swar-chip");
+
+  $("side-tala-badge").textContent = `${tala.beats} ${bUnit} · ${tala.structure}`;
+  $("side-tala-name").textContent = tName;
+  renderChips($("side-tala-pattern"), (tala.pattern || []).slice(0, 24), "bol-chip");
+
+  $("mobile-raga-name").textContent = rName;
+  $("mobile-tala-name").textContent = `${tName} · ${tala.beats} ${bUnit}`;
 }
 
 function renderChips(container, items, cls) {
+  if (!container) return;
   container.innerHTML = "";
   (items || []).forEach((item) => {
     const span = document.createElement("span");
@@ -505,11 +594,87 @@ function refreshClientMidiDownload(data, program) {
   $("dl-mid").download = `improv_${data.raga}_${data.tala}_seed${data.seed}.mid`;
 }
 
+async function previewRaga() {
+  hideError();
+  if (!state.spessa || !state.catalog) return;
+
+  if (state.previewingRaga) {
+    state.spessa.stopRagaPreview();
+    state.previewingRaga = false;
+    updatePreviewButtons();
+    return;
+  }
+
+  // Stop any tala preview before starting raga scale preview
+  if (state.previewingTala) {
+    state.spessa.stopTalaPreview();
+    state.previewingTala = false;
+  }
+
+  const raga = getActiveRaga();
+  const sa = $("ctrl-sa").value || "D3";
+  const prog = Number($("ctrl-instrument").value) || 24;
+  const withDrone = $("ctrl-drone").checked;
+
+  state.previewingRaga = true;
+  updatePreviewButtons();
+  try {
+    const scalePreview = window.IMLComposer.buildRagaScalePreview(raga, state.tradition, sa, 108);
+    await state.spessa.previewRaga(scalePreview, {
+      program: prog,
+      drone: withDrone,
+      onEnd: () => {
+        state.previewingRaga = false;
+        updatePreviewButtons();
+      },
+    });
+  } catch (err) {
+    state.previewingRaga = false;
+    updatePreviewButtons();
+    showError(`Raga preview failed: ${err.message}`);
+  }
+}
+
+async function previewTala() {
+  hideError();
+  if (!state.spessa || !state.catalog) return;
+
+  if (state.previewingTala) {
+    state.spessa.stopTalaPreview();
+    state.previewingTala = false;
+    updatePreviewButtons();
+    return;
+  }
+
+  if (state.previewingRaga) {
+    state.spessa.stopRagaPreview();
+    state.previewingRaga = false;
+  }
+
+  const tala = getActiveTala();
+  state.previewingTala = true;
+  updatePreviewButtons();
+  try {
+    const bpm = Number($("ctrl-bpm").value) || tala.default_bpm || 90;
+    const saHz = window.IMLComposer.parseRootHz($("ctrl-sa").value || "D3");
+    const saMidi = Math.round(69 + 12 * Math.log2(saHz / 440.0));
+    await state.spessa.previewTala(tala, state.tradition, bpm, saMidi, () => {
+      state.previewingTala = false;
+      updatePreviewButtons();
+    });
+  } catch (err) {
+    state.previewingTala = false;
+    updatePreviewButtons();
+    showError(err.message);
+  }
+}
+
 async function generatePiece() {
   const raga = getActiveRaga();
   const tala = getActiveTala();
 
   hideError();
+  stopAllPreviews();
   if (state.spessa) state.spessa.stop();
 
   const rawSeed = $("ctrl-seed").value.trim();
@@ -548,7 +713,7 @@ async function generatePiece() {
       });
     }
 
-    // Wire instant client-side MIDI, MusicXML, and WAV downloads
+    // Wire instant client-side MIDI, MusicXML, and MP3 downloads
     refreshClientMidiDownload(data, prog);
     const xmlStr = window.IMLComposer.writeMusicXmlString(data.events, {
       bpm: data.bpm,
@@ -559,18 +724,16 @@ async function generatePiece() {
     state.clientBlobUrls.push(xmlUrl);
     $("dl-xml").href = xmlUrl;
     $("dl-xml").download = `improv_${data.raga}_${data.tala}_seed${data.seed}.musicxml`;
-    $("dl-wav").href = "#export-wav";
-    $("download-links").classList.remove("hidden");
+    $("dl-audio").href = "#export-audio";
 
+    renderSelectionDetails();
     renderPieceStats(data);
     renderLiveFlow($("view-flow"), state.events, "swar", data.sa);
     renderLiveFlow($("view-notes"), state.events, "western", data.sa);
     renderGuitarTab(data.guitar_tab);
     $("view-grid").textContent = data.notation || "";
 
-    $("empty-state").classList.add("hidden");
-    $("loading-state").classList.add("hidden");
-    $("result-state").classList.remove("hidden");
+    setViewMode("studio");
   } catch (err) {
     showError(`Generation failed: ${err.message}`);
   }
@@ -584,7 +747,6 @@ function renderPieceStats(data) {
     { label: t("statAccents", { val: data.accent_count }), cls: "" },
     { label: t("statBpm", { val: data.bpm }), cls: "" },
     { label: t("statSeed", { val: data.seed }), cls: "" },
-    { label: "⚡ Browser JS", cls: "cached" },
   ];
   $("piece-stats").innerHTML = statItems
     .map((s) => `<span class="stat-chip ${s.cls}">${escapeHtml(s.label)}</span>`)
@@ -598,7 +760,6 @@ function renderLiveFlow(container, events, mode, saLabel) {
   const isWestern = mode === "western";
   const hasChords = events.some((e) => e.type === "chord");
 
-  // Helpful subtle legend bar for Western Note Flow / Chords
   if (isWestern || hasChords) {
     const legend = document.createElement("div");
     legend.className = "flow-legend";
@@ -617,7 +778,6 @@ function renderLiveFlow(container, events, mode, saLabel) {
     container.appendChild(legend);
   }
 
-  // Group consecutive events by section
   const groups = [];
   events.forEach((ev, idx) => {
     const last = groups[groups.length - 1];
@@ -682,6 +842,7 @@ function renderLiveFlow(container, events, mode, saLabel) {
 
       btn.addEventListener("click", () => {
         if (state.spessa) {
+          stopAllPreviews();
           state.spessa.seek(ev.start_sec);
         }
       });
@@ -692,13 +853,13 @@ function renderLiveFlow(container, events, mode, saLabel) {
   });
 }
 
-function syncPlayingTime(t) {
+function syncPlayingTime(tSec) {
   const evs = state.events;
   if (!evs.length) return;
 
   let found = -1;
   for (let i = 0; i < evs.length; i++) {
-    if (t >= evs[i].start_sec && t < evs[i].start_sec + evs[i].dur_sec) {
+    if (tSec >= evs[i].start_sec && tSec < evs[i].start_sec + evs[i].dur_sec) {
       found = i;
       break;
     }
@@ -737,38 +898,18 @@ function highlightNote(idx) {
   }
 }
 
-async function previewTala() {
-  const tala = getActiveTala();
-  const btn = $("btn-preview-tala");
-  hideError();
-
-  if (!state.spessa) return;
-  btn.disabled = true;
-  btn.textContent = "▶ Playing...";
-  try {
-    const bpm = Number($("ctrl-bpm").value) || tala.default_bpm || 90;
-    const saHz = window.IMLComposer.parseRootHz($("ctrl-sa").value || "D3");
-    const saMidi = Math.round(69 + 12 * Math.log2(saHz / 440.0));
-    const durSec = await state.spessa.previewTala(tala, state.tradition, bpm, saMidi);
-    setTimeout(() => {
-      btn.disabled = false;
-      btn.textContent = t("previewTala");
-    }, Math.min(18000, Math.max(800, Math.round(durSec * 1000))));
-  } catch (err) {
-    showError(err.message);
-    btn.disabled = false;
-    btn.textContent = t("previewTala");
-  }
-}
-
 function showError(msg) {
-  const el = $("error-banner");
-  el.textContent = msg;
-  el.classList.remove("hidden");
+  const target = state.mode === "studio" ? $("error-banner") : $("setup-error-banner");
+  if (!target) return;
+  target.textContent = msg;
+  target.classList.remove("hidden");
 }
 
 function hideError() {
-  $("error-banner").classList.add("hidden");
+  const b1 = $("error-banner");
+  const b2 = $("setup-error-banner");
+  if (b1) b1.classList.add("hidden");
+  if (b2) b2.classList.add("hidden");
 }
 
 function escapeHtml(str) {

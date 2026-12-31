@@ -198,7 +198,7 @@
       this.running = false;
       this.saHz = 146.83;
       this.hasPa = true;
-      this.volume = 0.75; // 0..1 user slider (0.75 -> ~0.26 FLAC / 0.135 synth)
+      this.volume = 0.50; // 0..1 calibrated slider (50% = comfortable 0.0525 FLAC / 0.027 synth; 100% capped at 2x)
       this.usingLiveFlac = false;
 
       this.rawBytes = null;
@@ -213,7 +213,7 @@
     }
 
     _targetGain(isFlac = this.usingLiveFlac) {
-      const base = isFlac ? 0.35 : 0.18;
+      const base = isFlac ? 0.105 : 0.054;
       return base * this.volume;
     }
 
@@ -456,7 +456,7 @@
   class SampledTablaEngine {
     constructor(audioCtx) {
       this.ctx = audioCtx;
-      this.volume = 0.60; // 0..1 user slider (0.60 -> balanced 0.33 gain)
+      this.volume = 0.50; // 0..1 calibrated slider (50% = comfortable 0.176 gain; 100% capped at 2x)
       this.master = audioCtx.createGain();
       this.master.gain.value = this._targetGain();
       this.master.connect(audioCtx.destination);
@@ -475,7 +475,7 @@
     }
 
     _targetGain() {
-      return 0.55 * this.volume;
+      return 0.352 * this.volume;
     }
 
     setVolume(vol) {
@@ -775,8 +775,8 @@
       this.program = 24; // GM 24 Classical Nylon Guitar
       this.includeDrone = true;
       this.includeTabla = true;
-      this.droneVolume = 0.75;
-      this.tablaVolume = 0.60;
+      this.droneVolume = 0.50;
+      this.tablaVolume = 0.50;
       this.sfCache = new Map(); // cacheKey -> ArrayBuffer
       this.splitIndexCache = null;
       this.loadedSfKey = null;
@@ -788,6 +788,13 @@
       this.useBuiltin = false;
       this.isPlaying = false;
       this.rafId = null;
+      this._needsPieceReload = false;
+      this.isPreviewingRaga = false;
+      this._ragaPreviewTimer = null;
+      this._ragaPreviewNodes = [];
+      this._ragaPreviewOnEnd = null;
+      this._talaPreviewTimer = null;
+      this._talaPreviewOnEnd = null;
 
       // Fallback Web Audio playback state
       this.fbStartCtxTime = 0;
@@ -850,9 +857,122 @@
       if (this.tabla) this.tabla.setVolume(this.tablaVolume);
     }
 
-    async previewTala(talaInfo, tradition, bpm, saMidi = 50) {
+    async previewTala(talaInfo, tradition, bpm, saMidi = 50, onEnd = null) {
+      this.stopRagaPreview();
+      this.stopTalaPreview();
+      if (this.isPlaying) this.stop();
       await this._ensureAudioContext();
-      return await this.tabla.playStandalonePreview(talaInfo, tradition, bpm, saMidi);
+      this.tabla.setVolume(this.tablaVolume);
+      const durSec = await this.tabla.playStandalonePreview(talaInfo, tradition, bpm, saMidi);
+      this._talaPreviewOnEnd = onEnd;
+      const ms = Math.min(20000, Math.max(800, Math.round(durSec * 1000)));
+      this._talaPreviewTimer = setTimeout(() => {
+        this._talaPreviewTimer = null;
+        const cb = this._talaPreviewOnEnd;
+        this._talaPreviewOnEnd = null;
+        if (cb) cb();
+      }, ms);
+      return durSec;
+    }
+
+    stopTalaPreview() {
+      if (this._talaPreviewTimer) {
+        clearTimeout(this._talaPreviewTimer);
+        this._talaPreviewTimer = null;
+      }
+      if (this.tabla && !this.isPlaying) {
+        this.tabla.stop();
+      }
+      const cb = this._talaPreviewOnEnd;
+      this._talaPreviewOnEnd = null;
+      if (cb) cb();
+    }
+
+    async previewRaga(scalePreview, opts = {}) {
+      if (!scalePreview || !scalePreview.events || !scalePreview.events.length) return 0;
+      this.stopTalaPreview();
+      this.stopRagaPreview();
+      if (this.isPlaying) this.stop();
+
+      await this._ensureAudioContext();
+      const prog = Number(opts.program ?? this.program);
+      const withDrone = opts.drone !== undefined ? Boolean(opts.drone) : this.includeDrone;
+      const onEnd = opts.onEnd || null;
+
+      this.isPreviewingRaga = true;
+      this._ragaPreviewOnEnd = onEnd;
+      this.drone.configure(scalePreview.sa_hz, scalePreview.has_pa);
+      this.drone.setVolume(this.droneVolume);
+
+      const prep = [];
+      if (this.presetKey !== "builtin" && (!this.loadedSfKey || prog !== this.program)) {
+        this.program = prog;
+        prep.push(this.ensureSoundFont(this.presetKey, prog));
+      }
+      if (withDrone && scalePreview.has_pa) {
+        prep.push(this.drone._ensureLiveBuffer());
+      }
+      if (prep.length) await Promise.all(prep);
+      if (!this.isPreviewingRaga) return 0;
+
+      const previewMidi = root.IMLComposer.writeMidiBytes(scalePreview.events, {
+        bpm: scalePreview.bpm,
+        program: prog,
+        playbackStrum: false,
+      });
+
+      if (withDrone) this.drone.start();
+
+      if (!this.useBuiltin && this.sequencer && this.loadedSfKey) {
+        this._needsPieceReload = true;
+        this.sequencer.loadNewSongList([{
+          binary: previewMidi.buffer.slice(0),
+          fileName: `${scalePreview.raga}_scale.mid`,
+        }]);
+        this.sequencer.currentTime = 0;
+        this.sequencer.play();
+      } else {
+        const now = this.ctx.currentTime + 0.04;
+        for (const ev of scalePreview.events) {
+          const buf = createKarplusNoteBuffer(this.ctx, ev.freq, Math.max(0.18, ev.dur_sec), ev.velocity || 82, null);
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(this.ctx.destination);
+          src.start(now + ev.start_sec);
+          this._ragaPreviewNodes.push(src);
+        }
+      }
+
+      const durMs = Math.max(800, Math.round((scalePreview.duration_sec + 0.9) * 1000));
+      this._ragaPreviewTimer = setTimeout(() => {
+        this.stopRagaPreview();
+      }, durMs);
+      return scalePreview.duration_sec;
+    }
+
+    stopRagaPreview() {
+      const wasActive = this.isPreviewingRaga;
+      this.isPreviewingRaga = false;
+      if (this._ragaPreviewTimer) {
+        clearTimeout(this._ragaPreviewTimer);
+        this._ragaPreviewTimer = null;
+      }
+      for (const n of this._ragaPreviewNodes) {
+        try { n.stop(); } catch {}
+      }
+      this._ragaPreviewNodes = [];
+      if (wasActive) {
+        if (this.drone && !this.isPlaying) this.drone.stop();
+        if (this.sequencer && !this.isPlaying) {
+          try {
+            this.sequencer.pause();
+            this.sequencer.currentTime = 0;
+          } catch {}
+        }
+      }
+      const cb = this._ragaPreviewOnEnd;
+      this._ragaPreviewOnEnd = null;
+      if (cb) cb();
     }
 
     async _initSpessa() {
@@ -1071,6 +1191,8 @@
 
     async play() {
       if (!this.piece) return;
+      this.stopRagaPreview();
+      this.stopTalaPreview();
       await this._ensureAudioContext();
       this.drone.configure(this.piece.sa_hz, this.piece.has_pa);
       this.tabla.configure(this.piece.tala_meta, this.piece.sa_midi);
@@ -1089,7 +1211,8 @@
       if (prep.length) await Promise.all(prep);
 
       if (!this.useBuiltin && this.sequencer) {
-        if (!this.sequencer.midiData || this.fbOffsetSec === 0) {
+        if (!this.sequencer.midiData || this.fbOffsetSec === 0 || this._needsPieceReload) {
+          this._needsPieceReload = false;
           this.sequencer.loadNewSongList([{
             binary: this.midiBytes.buffer.slice(0),
             fileName: `${this.piece.raga}_${this.piece.tala}.mid`,
@@ -1149,7 +1272,8 @@
       if (this.tabla) this.tabla.stop();
 
       if (!this.useBuiltin && this.sequencer) {
-        if (!this.sequencer.midiData) {
+        if (!this.sequencer.midiData || this._needsPieceReload) {
+          this._needsPieceReload = false;
           this.sequencer.loadNewSongList([{
             binary: this.midiBytes.buffer.slice(0),
             fileName: `${this.piece.raga}_${this.piece.tala}.mid`,
@@ -1256,12 +1380,15 @@
     }
 
     // ==========================================================================
-    // CLIENT-SIDE OFFLINE WAV EXPORT (44.1 kHz 16-bit PCM)
+    // CLIENT-SIDE OFFLINE AUDIO RENDER & COMPACT WAV EXPORT (24 kHz mono 16-bit)
     // Renders the active SoundFont instrument + real sampled Tanpura (if enabled)
-    // + real sampled Tabla (if enabled) into one clean stereo WAV.
+    // + real sampled Tabla (if enabled) at 24 kHz and encodes to compact mono WAV
+    // (~2.9 MB/min, ~3.7x smaller than 44.1 kHz stereo WAV, ~10ms encode, zero hang).
     // ==========================================================================
     async _getParsedMidiSequence() {
       const fileName = `${this.piece.raga}_${this.piece.tala}.mid`;
+      this.stopRagaPreview();
+      this.stopTalaPreview();
       if (this.isPlaying) this.pause();
 
       await new Promise((resolve) => {
@@ -1275,6 +1402,7 @@
           try { this.sequencer.eventHandler.removeEvent("songChange", id); } catch {}
           resolve();
         });
+        this._needsPieceReload = false;
         this.sequencer.loadNewSongList([{
           binary: this.midiBytes.buffer.slice(0),
           fileName,
@@ -1286,13 +1414,15 @@
       return await this.sequencer.getMIDI();
     }
 
-    async exportWavBlob() {
+    async _renderOfflineAudioBuffer(sampleRate = 44100) {
       if (!this.piece) return null;
       await this._ensureAudioContext();
       this.drone.configure(this.piece.sa_hz, this.piece.has_pa);
+      this.drone.setVolume(this.droneVolume);
       this.tabla.configure(this.piece.tala_meta, this.piece.sa_midi);
+      this.tabla.setVolume(this.tablaVolume);
 
-      const sr = 44100;
+      const sr = sampleRate;
 
       // 1) Preferred path: offline render through SpessaSynth with the chosen SoundFont
       if (this.presetKey !== "builtin") {
@@ -1333,14 +1463,10 @@
             if (this.includeTabla) layers.push(this.tabla.scheduleOffline(offline));
             if (layers.length) await Promise.all(layers);
 
-            const rendered = await offline.startRendering();
-            if (typeof this.spessaLib.audioBufferToWav === "function") {
-              return this.spessaLib.audioBufferToWav(rendered);
-            }
-            return encodeWavAudioBuffer(rendered);
+            return await offline.startRendering();
           }
         } catch (err) {
-          console.warn("[SpessaPlayer] SoundFont offline WAV render failed, falling back to built-in synth:", err);
+          console.warn("[SpessaPlayer] SoundFont offline render failed, falling back to built-in synth:", err);
         }
       }
 
@@ -1377,9 +1503,32 @@
       if (this.includeTabla) layers.push(this.tabla.scheduleOffline(offline));
       if (layers.length) await Promise.all(layers);
 
-      const rendered = await offline.startRendering();
-      return encodeWavAudioBuffer(rendered);
+      return await offline.startRendering();
     }
+
+    async exportAudioBlob() {
+      const rendered = await this._renderOfflineAudioBuffer(24000);
+      if (!rendered) return null;
+      return { blob: encodeMonoWavFromBuffer(rendered), ext: "wav" };
+    }
+
+    async exportWavBlob() {
+      const rendered = await this._renderOfflineAudioBuffer(24000);
+      if (!rendered) return null;
+      return encodeMonoWavFromBuffer(rendered);
+    }
+  }
+
+  function encodeMonoWavFromBuffer(audioBuffer) {
+    const sr = audioBuffer.sampleRate;
+    const len = audioBuffer.length;
+    const ch0 = audioBuffer.getChannelData(0);
+    const ch1 = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : ch0;
+    const mono = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      mono[i] = 0.5 * (ch0[i] + ch1[i]);
+    }
+    return encodeWavMono(mono, sr);
   }
 
   function encodeWavAudioBuffer(audioBuffer) {

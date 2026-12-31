@@ -7,256 +7,359 @@
   <link rel="stylesheet" href="website/style.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Left Sidebar: Tradition Switcher + Ragas & Talas -->
-    <aside class="sidebar" aria-label="Raga and Tala Explorer">
-      <div class="brand">
-        <div class="brand-mark" id="brand-mark" aria-hidden="true">स</div>
-        <div>
-          <h1 id="brand-title">Indian Music Lab</h1>
-          <p class="brand-sub" id="brand-sub">Raga &amp; Tala Improviser</p>
+  <div id="app-root" class="app-root mode-setup">
+
+    <!-- =================================================================== -->
+    <!-- MODE 1: SETUP / SELECTION SCREEN (Centered, no wasted sidebar)      -->
+    <!-- =================================================================== -->
+    <div id="setup-view" class="setup-shell">
+      <header class="setup-topbar">
+        <div class="brand brand-inline">
+          <div class="brand-mark js-brand-mark" aria-hidden="true">स</div>
+          <div>
+            <h1 class="js-brand-title">Indian Music Lab</h1>
+            <p class="brand-sub js-brand-sub">Raga &amp; Tala Improviser</p>
+          </div>
         </div>
-      </div>
 
-      <div class="lang-switch" role="group" aria-label="Language">
-        <button type="button" class="lang-btn active" data-lang="en" aria-pressed="true">English</button>
-        <button type="button" class="lang-btn" data-lang="hi" aria-pressed="false">हिन्दी</button>
-        <button type="button" class="lang-btn" data-lang="bn" aria-pressed="false">বাংলা</button>
-      </div>
-
-      <div class="tradition-switch" role="tablist" aria-label="Classical Tradition">
-        <button id="tab-hindustani" class="trad-btn active" role="tab" aria-selected="true" data-tradition="hindustani">
-          <span class="trad-title" data-i18n="northIndian">North Indian</span>
-          <span class="trad-sub" data-i18n="hindustani">Hindustani</span>
-        </button>
-        <button id="tab-carnatic" class="trad-btn" role="tab" aria-selected="false" data-tradition="carnatic">
-          <span class="trad-title" data-i18n="southIndian">South Indian</span>
-          <span class="trad-sub" data-i18n="carnatic">Carnatic</span>
-        </button>
-      </div>
-
-      <div class="sidebar-scroll">
-        <section class="catalog-section">
-          <div class="section-header">
-            <h2 data-i18n="ragas">Ragas</h2>
-            <span id="raga-count" class="count-pill">10</span>
+        <div class="setup-topbar-actions">
+          <button id="btn-back-to-piece" type="button" class="btn-ghost btn-sm hidden" data-i18n="backToPiece">Back to Generated Piece →</button>
+          <div class="lang-switch lang-switch-inline" role="group" aria-label="Language">
+            <button type="button" class="lang-btn active" data-lang="en" aria-pressed="true">English</button>
+            <button type="button" class="lang-btn" data-lang="hi" aria-pressed="false">हिन्दी</button>
+            <button type="button" class="lang-btn" data-lang="bn" aria-pressed="false">বাংলা</button>
           </div>
-          <ul id="raga-list" class="catalog-list" role="listbox" aria-label="Ragas"></ul>
-        </section>
-
-        <section class="catalog-section">
-          <div class="section-header">
-            <h2 data-i18n="talas">Talas</h2>
-            <span id="tala-count" class="count-pill">10</span>
-          </div>
-          <ul id="tala-list" class="catalog-list" role="listbox" aria-label="Talas"></ul>
-        </section>
-      </div>
-
-      <footer class="sidebar-footer">
-        <span class="status-dot ok" id="server-dot"></span>
-        <span id="server-status" data-i18n="clientReady">Client-side JS ready · Zero server required</span>
-      </footer>
-    </aside>
-
-    <!-- Main Studio Workspace -->
-    <main class="studio">
-      <header class="studio-header">
-        <div class="selection-title">
-          <div class="badges">
-            <span id="active-tradition-badge" class="badge badge-trad">Hindustani</span>
-            <span id="active-tala-badge" class="badge badge-tala">Teental · 16 matras</span>
-          </div>
-          <h2 id="active-raga-name">Raga Yaman (Kalyan)</h2>
-          <p id="active-raga-meta" class="meta-line">Loading raga details...</p>
         </div>
-        <div class="header-actions">
-          <button id="btn-generate" class="btn-primary">
+      </header>
+
+      <div id="setup-error-banner" class="error-banner hidden" role="alert"></div>
+
+      <!-- Block 1: Tradition + Raga & Tala Selection with Previews -->
+      <section class="setup-block">
+        <div class="setup-block-head">
+          <h2 data-i18n="stepSelectTitle">1. Choose Raga &amp; Tala</h2>
+          <div class="tradition-switch tradition-switch-inline" role="tablist" aria-label="Classical Tradition">
+            <button id="tab-hindustani" class="trad-btn active" role="tab" aria-selected="true" data-tradition="hindustani">
+              <span class="trad-title" data-i18n="northIndian">North Indian</span>
+              <span class="trad-sub" data-i18n="hindustani">Hindustani</span>
+            </button>
+            <button id="tab-carnatic" class="trad-btn" role="tab" aria-selected="false" data-tradition="carnatic">
+              <span class="trad-title" data-i18n="southIndian">South Indian</span>
+              <span class="trad-sub" data-i18n="carnatic">Carnatic</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="selection-grid">
+          <!-- Raga Selection & Preview Card -->
+          <article class="card selector-card">
+            <div class="selector-head">
+              <label for="sel-raga" class="selector-label" data-i18n="ragas">Raga</label>
+              <span id="raga-vadi-tag" class="subtle-tag"></span>
+            </div>
+            <div class="select-preview-row">
+              <select id="sel-raga" class="selector-dropdown" aria-label="Choose Raga"></select>
+              <button type="button" class="btn-ghost btn-sm js-preview-raga" title="Play Arohana &amp; Avarohana scale">
+                ♪ Preview Raga
+              </button>
+            </div>
+            <p id="setup-raga-meta" class="meta-line-sm"></p>
+            <div class="scale-rows">
+              <div class="scale-row">
+                <span class="scale-label js-label-arohana">Arohana</span>
+                <div id="raga-arohana" class="swar-strip"></div>
+              </div>
+              <div class="scale-row">
+                <span class="scale-label js-label-avarohana">Avarohana</span>
+                <div id="raga-avarohana" class="swar-strip"></div>
+              </div>
+              <div class="scale-row">
+                <span class="scale-label js-label-pakad">Pakad</span>
+                <div id="raga-pakad" class="swar-strip swar-strip-muted"></div>
+              </div>
+            </div>
+            <p id="raga-rasa" class="card-note"></p>
+          </article>
+
+          <!-- Tala Selection & Preview Card -->
+          <article class="card selector-card">
+            <div class="selector-head">
+              <label for="sel-tala" class="selector-label" data-i18n="talas">Tala</label>
+              <span id="tala-default-bpm" class="subtle-tag">Default 96 BPM</span>
+            </div>
+            <div class="select-preview-row">
+              <select id="sel-tala" class="selector-dropdown" aria-label="Choose Tala"></select>
+              <button type="button" class="btn-ghost btn-sm js-preview-tala" title="Play 2 cycles of this tala">
+                ♪ Preview Tala
+              </button>
+            </div>
+            <div class="tala-meta-row">
+              <span id="tala-structure" class="mono-pill">4 + 4 + 4 + 4</span>
+            </div>
+            <div class="scale-row">
+              <span class="scale-label js-tala-pattern-label">Theka (Bols)</span>
+              <div id="tala-pattern" class="bol-strip"></div>
+            </div>
+            <p id="tala-notes" class="card-note"></p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Block 2: Improvisation Settings + Calibrated Volume Controls -->
+      <section class="card setup-settings-card">
+        <div class="card-head controls-head-wrap">
+          <div>
+            <h3 data-i18n="stepSettingsTitle">2. Improvisation Settings</h3>
+            <span class="subtle-tag" data-i18n="controlsSub">Client-Side JS + SpessaSynth (SF2/SF3)</span>
+          </div>
+          <button id="btn-generate" class="btn-primary" type="button">
             <span class="btn-icon" aria-hidden="true">▶</span>
             <span class="btn-label" data-i18n="generateBtn">Generate Improvisation</span>
           </button>
         </div>
-      </header>
 
-      <!-- Info Cards: Selected Raga & Tala -->
-      <section class="info-grid">
-        <article class="card info-card">
-          <div class="card-head">
-            <h3 data-i18n="ragaGrammar">Raga Grammar</h3>
-            <span id="raga-vadi-tag" class="subtle-tag"></span>
-          </div>
-          <div class="scale-rows">
-            <div class="scale-row">
-              <span class="scale-label" id="label-arohana">Arohana</span>
-              <div id="raga-arohana" class="swar-strip"></div>
-            </div>
-            <div class="scale-row">
-              <span class="scale-label" id="label-avarohana">Avarohana</span>
-              <div id="raga-avarohana" class="swar-strip"></div>
-            </div>
-            <div class="scale-row">
-              <span class="scale-label" id="label-pakad">Pakad</span>
-              <div id="raga-pakad" class="swar-strip swar-strip-muted"></div>
-            </div>
-          </div>
-          <p id="raga-rasa" class="card-note"></p>
-        </article>
+        <!-- Single-source-of-truth parameter controls (reparented to sidebar in Studio mode) -->
+        <div id="setup-params-slot">
+          <div id="params-group" class="controls-grid">
+            <label class="control">
+              <span class="control-label"><span data-i18n="ctrlCycles">Cycles</span> <strong id="val-cycles">6</strong></span>
+              <input type="range" id="ctrl-cycles" min="2" max="40" step="1" value="6" />
+            </label>
 
-        <article class="card info-card">
-          <div class="card-head">
-            <h3 id="tala-card-title">Tala Structure</h3>
-            <button id="btn-preview-tala" class="btn-ghost btn-sm" title="Synthesize 2 cycles of this tala">
-              ♪ Preview Tala
+            <label class="control">
+              <span class="control-label"><span data-i18n="ctrlBpm">Tempo (BPM)</span> <strong id="val-bpm">90</strong></span>
+              <input type="range" id="ctrl-bpm" min="45" max="180" step="1" value="90" />
+            </label>
+
+            <label class="control">
+              <span class="control-label"><span data-i18n="ctrlDensity">Density</span> <strong id="val-density">0.50</strong></span>
+              <input type="range" id="ctrl-density" min="0" max="1" step="0.05" value="0.5" />
+            </label>
+
+            <label class="control">
+              <span class="control-label"><span data-i18n="ctrlAdventure">Adventure</span> <strong id="val-adventure">0.50</strong></span>
+              <input type="range" id="ctrl-adventure" min="0" max="1" step="0.05" value="0.5" />
+            </label>
+
+            <label class="control">
+              <span class="control-label" data-i18n="ctrlSa">Root Sa / Shruti</span>
+              <select id="ctrl-sa">
+                <option value="A2">A2 (110 Hz)</option>
+                <option value="B2">B2 (123 Hz)</option>
+                <option value="C3">C3 — 1 Kattai low (131 Hz)</option>
+                <option value="C#3">C#3 — 1.5 Kattai low (139 Hz)</option>
+                <option value="D3" selected>D3 — Guitar 4th String (147 Hz)</option>
+                <option value="D#3">D#3 — 2.5 Kattai low (156 Hz)</option>
+                <option value="E3">E3 — 3 Kattai low (165 Hz)</option>
+                <option value="F3">F3 — 4 Kattai low (175 Hz)</option>
+                <option value="G3">G3 — 5 Kattai low (196 Hz)</option>
+                <option value="A3">A3 — 6 Kattai low (220 Hz)</option>
+                <option value="C4">C4 — 1 Kattai (262 Hz)</option>
+                <option value="D4">D4 — 2 Kattai (294 Hz)</option>
+              </select>
+            </label>
+
+            <div class="control">
+              <span class="control-label" data-i18n="ctrlSeed">Seed</span>
+              <div class="seed-row">
+                <input type="text" id="ctrl-seed" value="42" placeholder="42 or random" />
+                <button id="btn-random-seed" class="btn-ghost btn-sm" type="button" title="Pick a random seed">🎲</button>
+              </div>
+            </div>
+
+            <label class="control control-toggle">
+              <input type="checkbox" id="ctrl-chords" checked />
+              <span data-i18n="ctrlChords">Include Shakti Chords</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Single-source-of-truth Drone & Tabla live mixer (reparented to Studio top bar in Studio mode) -->
+        <div id="setup-mixer-slot" class="setup-mixer-wrap">
+          <div id="mixer-group" class="mixer-grid">
+            <div class="control control-toggle-vol">
+              <label class="toggle-vol-head">
+                <input type="checkbox" id="ctrl-drone" checked />
+                <span data-i18n="ctrlDrone">Tanpura / Tambura Drone</span>
+                <strong id="val-drone-vol" class="vol-readout">50%</strong>
+              </label>
+              <input type="range" id="ctrl-drone-vol" class="vol-slider" min="0" max="100" step="1" value="50" aria-label="Drone volume" />
+            </div>
+
+            <div class="control control-toggle-vol">
+              <label class="toggle-vol-head">
+                <input type="checkbox" id="ctrl-tabla" checked />
+                <span data-i18n="ctrlTabla">Tabla / Percussion</span>
+                <strong id="val-tabla-vol" class="vol-readout">50%</strong>
+              </label>
+              <input type="range" id="ctrl-tabla-vol" class="vol-slider" min="0" max="100" step="1" value="50" aria-label="Tabla volume" />
+            </div>
+          </div>
+        </div>
+
+        <div class="setup-footer-row">
+          <span class="status-inline">
+            <span class="status-dot ok"></span>
+            <span class="js-client-status" data-i18n="clientReady">Client-side JS ready · Zero server required</span>
+          </span>
+          <button id="btn-generate-bottom" class="btn-primary" type="button">
+            <span class="btn-icon" aria-hidden="true">▶</span>
+            <span class="btn-label" data-i18n="generateBtn">Generate Improvisation</span>
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- MODE 2: STUDIO WORKSPACE (Compact Left Pane + Full Generated Piece) -->
+    <!-- =================================================================== -->
+    <div id="studio-view" class="studio-shell hidden">
+      <!-- Left Sidebar: Chosen Raga, Chosen Tala, and Editable Settings -->
+      <aside class="studio-sidebar" aria-label="Chosen Raga, Tala and Settings">
+        <div class="sidebar-top">
+          <div class="brand brand-compact">
+            <div class="brand-mark js-brand-mark" aria-hidden="true">स</div>
+            <div>
+              <h1 class="js-brand-title">Indian Music Lab</h1>
+              <p class="brand-sub js-brand-sub">Raga &amp; Tala Improviser</p>
+            </div>
+          </div>
+
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" class="lang-btn active" data-lang="en" aria-pressed="true">English</button>
+            <button type="button" class="lang-btn" data-lang="hi" aria-pressed="false">हिन्दी</button>
+            <button type="button" class="lang-btn" data-lang="bn" aria-pressed="false">বাংলা</button>
+          </div>
+
+          <div class="sidebar-nav-row">
+            <button id="btn-change-setup" type="button" class="btn-ghost btn-sm btn-full" data-i18n="changeSetup">
+              ← Change Raga / Tala
             </button>
           </div>
-          <div class="tala-meta-row">
-            <span id="tala-structure" class="mono-pill">4 + 4 + 4 + 4</span>
-            <span id="tala-default-bpm" class="subtle-tag">Default 96 BPM</span>
-          </div>
-          <div class="scale-row">
-            <span class="scale-label" id="tala-pattern-label">Theka (Bols)</span>
-            <div id="tala-pattern" class="bol-strip"></div>
-          </div>
-          <p id="tala-notes" class="card-note"></p>
-        </article>
-      </section>
-
-      <!-- Controls Panel (Client-Side JS + SpessaSynth) -->
-      <section class="card controls-card">
-        <div class="card-head controls-head-wrap">
-          <div>
-            <h3 data-i18n="controlsTitle">Improvisation Controls</h3>
-            <span class="subtle-tag" id="engine-subtitle" data-i18n="controlsSub">Client-Side JS + SpessaSynth (SF2/SF3)</span>
-          </div>
         </div>
-        <div class="controls-grid">
-          <label class="control">
-            <span class="control-label"><span data-i18n="ctrlCycles">Cycles</span> <strong id="val-cycles">6</strong></span>
-            <input type="range" id="ctrl-cycles" min="2" max="40" step="1" value="6" />
-          </label>
 
-          <label class="control">
-            <span class="control-label"><span data-i18n="ctrlBpm">Tempo (BPM)</span> <strong id="val-bpm">90</strong></span>
-            <input type="range" id="ctrl-bpm" min="45" max="180" step="1" value="90" />
-          </label>
-
-          <label class="control">
-            <span class="control-label"><span data-i18n="ctrlDensity">Density</span> <strong id="val-density">0.50</strong></span>
-            <input type="range" id="ctrl-density" min="0" max="1" step="0.05" value="0.5" />
-          </label>
-
-          <label class="control">
-            <span class="control-label"><span data-i18n="ctrlAdventure">Adventure</span> <strong id="val-adventure">0.50</strong></span>
-            <input type="range" id="ctrl-adventure" min="0" max="1" step="0.05" value="0.5" />
-          </label>
-
-          <label class="control">
-            <span class="control-label" data-i18n="ctrlSa">Root Sa / Shruti</span>
-            <select id="ctrl-sa">
-              <option value="A2">A2 (110 Hz)</option>
-              <option value="B2">B2 (123 Hz)</option>
-              <option value="C3">C3 — 1 Kattai low (131 Hz)</option>
-              <option value="C#3">C#3 — 1.5 Kattai low (139 Hz)</option>
-              <option value="D3" selected>D3 — Guitar 4th String (147 Hz)</option>
-              <option value="D#3">D#3 — 2.5 Kattai low (156 Hz)</option>
-              <option value="E3">E3 — 3 Kattai low (165 Hz)</option>
-              <option value="F3">F3 — 4 Kattai low (175 Hz)</option>
-              <option value="G3">G3 — 5 Kattai low (196 Hz)</option>
-              <option value="A3">A3 — 6 Kattai low (220 Hz)</option>
-              <option value="C4">C4 — 1 Kattai (262 Hz)</option>
-              <option value="D4">D4 — 2 Kattai (294 Hz)</option>
-            </select>
-          </label>
-
-          <div class="control">
-            <span class="control-label" data-i18n="ctrlSeed">Seed</span>
-            <div class="seed-row">
-              <input type="text" id="ctrl-seed" value="42" placeholder="42 or random" />
-              <button id="btn-random-seed" class="btn-ghost btn-sm" type="button" title="Pick a random seed">🎲</button>
+        <div class="studio-sidebar-scroll">
+          <!-- Chosen Raga Summary -->
+          <section class="sidebar-card">
+            <div class="sidebar-card-head">
+              <span class="badge badge-trad" id="side-tradition-badge">Hindustani</span>
+              <button type="button" class="btn-ghost btn-xs js-preview-raga" title="Play Arohana &amp; Avarohana">
+                ♪ Preview Raga
+              </button>
             </div>
-          </div>
+            <h2 id="side-raga-name" class="sidebar-entity-title">Raga Yaman</h2>
+            <p id="side-raga-meta" class="sidebar-entity-meta"></p>
+            <p id="side-raga-vadi" class="sidebar-entity-tag"></p>
+            <div class="scale-rows scale-rows-compact">
+              <div class="scale-row">
+                <span class="scale-label js-label-arohana">Arohana</span>
+                <div id="side-raga-arohana" class="swar-strip"></div>
+              </div>
+              <div class="scale-row">
+                <span class="scale-label js-label-avarohana">Avarohana</span>
+                <div id="side-raga-avarohana" class="swar-strip"></div>
+              </div>
+              <div class="scale-row">
+                <span class="scale-label js-label-pakad">Pakad</span>
+                <div id="side-raga-pakad" class="swar-strip swar-strip-muted"></div>
+              </div>
+            </div>
+          </section>
 
-          <div class="control control-toggle-vol">
-            <label class="toggle-vol-head">
-              <input type="checkbox" id="ctrl-drone" checked />
-              <span data-i18n="ctrlDrone">Include Tanpura / Tambura Drone</span>
-              <strong id="val-drone-vol" class="vol-readout">75%</strong>
-            </label>
-            <input type="range" id="ctrl-drone-vol" class="vol-slider" min="0" max="100" step="1" value="75" aria-label="Drone volume" />
-          </div>
+          <!-- Chosen Tala Summary -->
+          <section class="sidebar-card">
+            <div class="sidebar-card-head">
+              <span class="badge badge-tala" id="side-tala-badge">Teental</span>
+              <button type="button" class="btn-ghost btn-xs js-preview-tala" title="Play 2 cycles of this tala">
+                ♪ Preview Tala
+              </button>
+            </div>
+            <h3 id="side-tala-name" class="sidebar-entity-subtitle">Teental</h3>
+            <div class="scale-row">
+              <span class="scale-label js-tala-pattern-label">Theka (Bols)</span>
+              <div id="side-tala-pattern" class="bol-strip"></div>
+            </div>
+          </section>
 
-          <div class="control control-toggle-vol">
-            <label class="toggle-vol-head">
-              <input type="checkbox" id="ctrl-tabla" checked />
-              <span data-i18n="ctrlTabla">Include Tabla / Percussion</span>
-              <strong id="val-tabla-vol" class="vol-readout">60%</strong>
-            </label>
-            <input type="range" id="ctrl-tabla-vol" class="vol-slider" min="0" max="100" step="1" value="60" aria-label="Tabla volume" />
-          </div>
-
-          <label class="control control-toggle">
-            <input type="checkbox" id="ctrl-chords" checked />
-            <span data-i18n="ctrlChords">Include Shakti Chords</span>
-          </label>
+          <!-- Moved Composition Settings + Regenerate -->
+          <section class="sidebar-card sidebar-settings-card">
+            <div class="sidebar-card-head">
+              <span class="sidebar-section-title" data-i18n="settingsTitle">Settings</span>
+              <button id="btn-regenerate" type="button" class="btn-primary btn-xs" data-i18n="regenerateBtn">
+                ↻ Regenerate
+              </button>
+            </div>
+            <div id="sidebar-params-slot" class="sidebar-params-slot"></div>
+          </section>
         </div>
-      </section>
 
-      <!-- Output & Player Panel -->
-      <section class="card output-card" id="output-panel">
-        <div class="card-head">
-          <h3 data-i18n="generatedPiece">Generated Piece</h3>
-          <div id="download-links" class="download-links hidden">
-            <a id="dl-wav" class="btn-ghost btn-sm" download data-i18n="dlWav">⬇ WAV</a>
-            <a id="dl-xml" class="btn-ghost btn-sm" download data-i18n="dlXml">⬇ MuseScore (.musicxml)</a>
-            <a id="dl-mid" class="btn-ghost btn-sm" download data-i18n="dlMid">⬇ MIDI (.mid)</a>
+        <footer class="sidebar-footer">
+          <span class="status-dot ok" id="server-dot"></span>
+          <span id="server-status" class="js-client-status" data-i18n="clientReady">Client-side JS ready · Zero server required</span>
+        </footer>
+      </aside>
+
+      <!-- Main Body: Top User Controls / Mixer + Full Generated Piece -->
+      <main class="studio-main">
+        <!-- Mobile-only compact header (keeps Play/Piece at the very top on phones!) -->
+        <div class="mobile-studio-bar">
+          <div class="mobile-studio-info">
+            <strong id="mobile-raga-name">Raga Yaman</strong>
+            <span id="mobile-tala-name" class="mobile-tala-sub">Teental · 16 matras</span>
+          </div>
+          <div class="mobile-studio-actions">
+            <button id="btn-mobile-regen" type="button" class="btn-primary btn-xs" data-i18n="regenerateBtn">↻ Regenerate</button>
+            <button id="btn-mobile-setup" type="button" class="btn-ghost btn-xs" data-i18n="changeSetupShort">← Change</button>
           </div>
         </div>
 
         <div id="error-banner" class="error-banner hidden" role="alert"></div>
 
-        <div id="empty-state" class="empty-state">
-          <p id="empty-main">Select any <strong>Hindustani</strong> or <strong>Carnatic</strong> raga and tala from the sidebar, adjust your controls, and click <strong>Generate Improvisation</strong>.</p>
-          <p id="empty-sub" class="empty-sub">Composes the arohana/avarohana, pakad/sanchara theme, improvised tala cycles with Shakti-inspired chords, and closing tihai/korvai right in your browser with SoundFont guitar, acoustic tabla, tanpura drone, and MuseScore notation.</p>
-        </div>
-
-        <div id="loading-state" class="loading-state hidden">
-          <div class="spinner" aria-hidden="true"></div>
-          <p id="loading-text">Composing phrases &amp; preparing browser synthesis...</p>
-        </div>
-
-        <div id="result-state" class="result-state hidden">
-          <div class="player-bar">
-            <!-- Client-Side SpessaSynth SF2/SF3 Player -->
-            <div id="spessa-player-bar" class="spessa-bar">
-              <div class="spessa-transport">
-                <button id="btn-spessa-play" class="btn-primary btn-sm" type="button">▶ Play</button>
-                <button id="btn-spessa-stop" class="btn-ghost btn-sm" type="button">⏹ Stop</button>
-                <input type="range" id="spessa-seek" class="spessa-seek" min="0" max="100" step="0.05" value="0" />
-                <span id="spessa-time" class="spessa-time">0:00 / 0:00</span>
-              </div>
-              <div class="spessa-sound-row">
-                <label class="spessa-field">
-                  <span data-i18n="lblInstrument">Instrument</span>
-                  <select id="ctrl-instrument">
-                    <option value="24" selected>Classical Nylon Guitar (GM 24)</option>
-                    <option value="25">Steel Acoustic Guitar (GM 25)</option>
-                    <option value="26">Jazz Guitar (GM 26)</option>
-                    <option value="104">Sitar (GM 104)</option>
-                  </select>
-                </label>
-                <label class="spessa-field">
-                  <span data-i18n="lblSoundfont">SoundFont (SF2/SF3)</span>
-                  <select id="ctrl-soundfont">
-                    <option value="musescore_split" selected>MuseScore General — Bundled (MIT, ~0.9 MB)</option>
-                    <option value="builtin">Built-in Offline Guitar (0 MB)</option>
-                  </select>
-                </label>
-                <button id="btn-load-sf" class="btn-ghost btn-sm" type="button" data-i18n="btnLoadSf">📂 Local .sf2/.sf3</button>
-                <input type="file" id="input-local-sf" accept=".sf2,.sf3,.dls" class="hidden" />
-              </div>
-              <div id="spessa-status" class="spessa-status">SpessaSynth ready — press Play to load SoundFont</div>
+        <!-- Top User Controls & Mixer Card -->
+        <section class="card studio-controls-card" id="studio-controls-bar">
+          <div class="spessa-transport">
+            <button id="btn-spessa-play" class="btn-primary btn-sm" type="button">▶ Play</button>
+            <button id="btn-spessa-stop" class="btn-ghost btn-sm" type="button">⏹ Stop</button>
+            <input type="range" id="spessa-seek" class="spessa-seek" min="0" max="100" step="0.05" value="0" />
+            <span id="spessa-time" class="spessa-time">0:00 / 0:00</span>
+            <div id="download-links" class="download-links">
+              <a id="dl-audio" class="btn-ghost btn-sm" href="#export-audio" data-i18n="dlAudio">⬇ WAV</a>
+              <a id="dl-xml" class="btn-ghost btn-sm" download data-i18n="dlXml">⬇ MuseScore</a>
+              <a id="dl-mid" class="btn-ghost btn-sm" download data-i18n="dlMid">⬇ MIDI</a>
             </div>
+          </div>
 
+          <div class="spessa-sound-row">
+            <label class="spessa-field">
+              <span data-i18n="lblInstrument">Instrument</span>
+              <select id="ctrl-instrument">
+                <option value="24" selected>Classical Nylon Guitar (GM 24)</option>
+                <option value="25">Steel Acoustic Guitar (GM 25)</option>
+                <option value="26">Jazz Guitar (GM 26)</option>
+                <option value="104">Sitar (GM 104)</option>
+              </select>
+            </label>
+            <label class="spessa-field">
+              <span data-i18n="lblSoundfont">SoundFont (SF2/SF3)</span>
+              <select id="ctrl-soundfont">
+                <option value="musescore_split" selected>MuseScore General — Bundled (MIT, ~0.9 MB)</option>
+                <option value="builtin">Built-in Offline Guitar (0 MB)</option>
+              </select>
+            </label>
+            <button id="btn-load-sf" class="btn-ghost btn-sm" type="button" data-i18n="btnLoadSf">📂 Local .sf2/.sf3</button>
+            <input type="file" id="input-local-sf" accept=".sf2,.sf3,.dls" class="hidden" />
+          </div>
+
+          <!-- Live Drone & Tabla Volume Mixer mounted here in Studio mode -->
+          <div id="studio-mixer-slot" class="studio-mixer-slot"></div>
+
+          <div id="spessa-status" class="spessa-status">SpessaSynth ready — press Play to load SoundFont</div>
+        </section>
+
+        <!-- Spacious Generated Piece Card -->
+        <section class="card output-card" id="output-panel">
+          <div class="output-head-row">
+            <h3 data-i18n="generatedPiece">Generated Piece</h3>
             <div class="stats-row" id="piece-stats"></div>
           </div>
 
@@ -280,9 +383,9 @@
             <pre id="tab-pre" class="tab-pre"></pre>
           </div>
           <pre id="view-grid" class="notation-grid hidden"></pre>
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
+    </div>
   </div>
 
   <script src="website/catalog_data.js"></script>

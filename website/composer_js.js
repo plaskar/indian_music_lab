@@ -598,7 +598,10 @@
   const SHAPES = [
     "arch", "valley", "rise", "fall", "hover",
     "zigzag_up", "zigzag_down", "palta_up", "palta_down",
+    "skip_up", "skip_down", "leap_arch", "gamak_burst",
   ];
+
+  const ADVENTUROUS_SHAPES = new Set(["skip_up", "skip_down", "leap_arch", "gamak_burst"]);
 
   function shapeMoves(shape, groups) {
     const counts = groups.map((g) => g.length);
@@ -611,6 +614,15 @@
     if (shape === "valley") {
       const falling = Math.floor((n + 1) / 2);
       return Array(falling).fill(-1).concat(Array(n - falling).fill(1));
+    }
+    if (shape === "leap_arch") {
+      const rising = Math.floor((n + 1) / 2);
+      const upPat = [2, 2, 1];
+      const dnPat = [-1, -2, -1];
+      const out = [];
+      for (let i = 0; i < rising; i++) out.push(upPat[i % upPat.length]);
+      for (let i = 0; i < n - rising; i++) out.push(dnPat[i % dnPat.length]);
+      return out;
     }
     if (shape === "palta_up" || shape === "palta_down") {
       const way = shape === "palta_up" ? 1 : -1;
@@ -632,6 +644,9 @@
       hover: [1, -1, -1, 1],
       zigzag_up: [1, 1, -1],
       zigzag_down: [-1, -1, 1],
+      skip_up: [2, 2, -1],
+      skip_down: [-2, -2, 1],
+      gamak_burst: [1, -1, 2, -1, 1, -2],
     };
     const pat = patterns[shape];
     const out = [];
@@ -658,17 +673,26 @@
       following = null,
       landings = null,
       energy = 0.5,
+      adventure = 0.5,
+      allowScaleLandings = false,
       avoid = [],
     } = opts;
-    const targets = landings || [];
+    const targets = landings ? landings.slice() : [];
     if (!landings) {
       for (let p = low; p <= high; p++) {
-        if (scale.restNotes[mod12(p)] !== undefined) targets.push(p);
+        const pc = mod12(p);
+        if (scale.restNotes[pc] !== undefined) {
+          targets.push(p);
+        } else if (allowScaleLandings && scale.names[pc] !== undefined) {
+          targets.push(p);
+        }
       }
     }
     let best = null;
     let bestScore = -1e9;
     const avoidSet = new Set(avoid);
+    const noiseSpread = 0.9 + 0.75 * adventure;
+    const bigLeapWeight = Math.max(0.25, 1.0 - 0.65 * adventure);
 
     for (const shape of SHAPES) {
       for (const landing of targets) {
@@ -678,17 +702,21 @@
         const maxN = Math.max(...notes);
         if (minN < low || maxN > high) continue;
 
-        let score = (scale.restNotes[mod12(landing)] || 0) + rng.normal(0, 0.9);
+        const restW = scale.restNotes[mod12(landing)];
+        let score = (restW !== undefined ? restW : 0.45) + rng.normal(0, noiseSpread);
         const meanN = notes.reduce((a, b) => a + b, 0) / notes.length;
-        score -= 0.15 * Math.abs(meanN - (low + high) / 2.0);
+        score -= (0.15 - 0.06 * adventure) * Math.abs(meanN - (low + high) / 2.0);
         score -= 1.5 * ((avoidSet.has(shape) ? 1 : 0) + (avoidSet.has(landing) ? 1 : 0));
         if (shape.startsWith("palta")) score += 1.5 * energy;
+        if (ADVENTUROUS_SHAPES.has(shape)) {
+          score += adventure >= 0.35 ? (1.45 * adventure) : -1.5;
+        }
         if (shape === "hover" && notes.length > 6) score -= 2.0;
 
         for (const [near, edge] of [[previous, notes[0]], [following, notes[notes.length - 1]]]) {
           if (near !== null && near !== undefined) {
             const leap = Math.abs(edge - near);
-            score -= leap === 0 ? 1.0 : (0.1 * leap + 1.0 * Math.max(0, leap - 5));
+            score -= leap === 0 ? 1.0 : ((0.1 - 0.04 * adventure) * leap + bigLeapWeight * Math.max(0, leap - 5));
           }
         }
         if (score > bestScore) {
@@ -892,7 +920,12 @@
     const refrain = rhythmWithCount(refCount, refrainSteps, syncopation, rng);
     const refrainNotes = choosePhrase(refrain.concat([[1]]), scale, LOWEST, 9, rng, { landings: [vadi] })[0];
 
-    const tihaiBlocks = blocks.length >= 3 ? 2 : 1;
+    const isShortTala = cycleSteps < 48 || blocks.length <= 2;
+    const spanCycles = cycleSteps < 48 ? Math.max(2, Math.round(48 / cycleSteps)) : 1;
+
+    const tihaiBlocks = (blocks.length >= 3)
+      ? 2
+      : (cycleSteps <= 40 ? blocks.length : 1);
     const tihaiSteps = blocks.slice(-tihaiBlocks).reduce((a, b) => a + b, 0);
     const [tihaiPhrase, tihaiPeriod] = tihaiPlan(tihaiSteps);
     const tCount = Math.max(2, Math.min(Math.min(5, tihaiPhrase), Math.floor(tihaiPhrase / 2) + rng.integers(0, 2)));
@@ -901,21 +934,24 @@
       ? pakad.slice(-(tCount + 1))
       : choosePhrase(tihai.concat([[1]]), scale, LOWEST, 12, rng, { landings: [0] })[0];
 
-    // --- 3. Improvised cycles ---
+    // --- 3. Improvised cycles (with multi-avartan spans for short talas, register shifts & pauses) ---
     const climax = Math.max(1, Math.round(0.7 * (cycles - 1)));
     let samNote = null;
     let lastNote = 0, lastShape = null;
     let lastChordKey = null;
     let chordsAdded = 0;
     let lastBlockWasChord = false;
+    let lastCycleHadMotif = false;
+    let lastBlockWasPause = false;
+    let lastRegMode = "normal";
 
     for (let c = 0; c < cycles; c++) {
       const energy = c <= climax
         ? (0.1 + 0.9 * c / climax)
         : (1.0 - 0.6 * (c - climax) / Math.max(1, cycles - 1 - climax));
       const rate = Math.min(maxRate, (0.2 + 0.65 * energy) * (0.5 + density));
-      const high = Math.round(7 + energy * (5 + 4 * adventure));
-      const low = Math.round(LOWEST + 9 * energy);
+      const baseHigh = Math.round(7 + energy * (5 + 4 * adventure));
+      const baseLow = Math.round(LOWEST + 9 * energy);
       const isFinal = c === cycles - 1;
       const section = c === 0
         ? (tradition === "carnatic" ? "sanchara" : "theme")
@@ -924,20 +960,71 @@
       const cycleStart = scaleSteps + c * cycleSteps;
       let step = cycleStart;
 
-      const nFree = Math.max(0, blocks.length - (isFinal ? tihaiBlocks : 1));
-      const nextStart = isFinal ? tihaiNotes[0] : (toClimax ? null : refrainNotes[0]);
-      const motifBlock = nFree > 0 ? (c === 0 ? nFree - 1 : rng.integers(0, nFree)) : -1;
+      // Multi-avartan phrasing: on short/non-Teental talas, only close with the refrain
+      // at the end of a 2–4 cycle span (and even then, high adventure can occasionally spill over sam).
+      const isSpanEnd = ((c + 1) % spanCycles === 0);
+      let doRefrain = false;
+      if (!isFinal && !toClimax) {
+        if (c === 0) {
+          doRefrain = spanCycles === 1 || cycles <= 2;
+        } else if (isSpanEnd) {
+          doRefrain = rng.random() > (isShortTala ? 0.28 * adventure : 0.32 * adventure);
+        }
+      }
+
+      // Build this cycle's working blocks; on open (non-refrain) short-tala cycles at higher adventure,
+      // occasionally fuse adjacent blocks into one sweeping continuous run.
+      let cycleBlocks = blocks.slice();
+      if (!isFinal && !toClimax && !doRefrain && c > 0 && cycleBlocks.length === 2 &&
+          cycleSteps <= 40 && rng.random() < (0.22 + 0.35 * adventure)) {
+        cycleBlocks = [cycleBlocks[0] + cycleBlocks[1]];
+      }
+
+      const reservedEndBlocks = isFinal ? tihaiBlocks : (toClimax || doRefrain ? 1 : 0);
+      const nFree = Math.max(0, cycleBlocks.length - reservedEndBlocks);
+      const nextStart = isFinal ? tihaiNotes[0] : (doRefrain ? refrainNotes[0] : null);
+
+      // Avoid letting the motif monopolize every cycle on short talas
+      let motifBlock = -1;
+      if (nFree > 0) {
+        if (c === 0 && nFree >= 2) {
+          motifBlock = nFree - 1;
+        } else if (c > 0 && !lastCycleHadMotif) {
+          const motifProb = nFree >= 3 ? (0.62 - 0.15 * adventure) : (0.30 - 0.12 * adventure);
+          if (rng.random() < Math.max(0.12, motifProb)) {
+            motifBlock = rng.integers(0, nFree);
+          }
+        }
+      }
+      lastCycleHadMotif = motifBlock >= 0;
+
+      // Occasional register contrast per cycle/block when improvising
+      const pickBlockRegister = (allowContrast) => {
+        if (!allowContrast || c === 0 || isFinal) return [baseLow, baseHigh];
+        const contrastProb = (isShortTala ? 0.30 : 0.18) + 0.42 * adventure;
+        if (rng.random() >= contrastProb) {
+          lastRegMode = "normal";
+          return [baseLow, baseHigh];
+        }
+        const modes = ["low", "high", "wide"].filter((m) => m !== lastRegMode);
+        const mode = rng.choice(modes);
+        lastRegMode = mode;
+        if (mode === "low") return [LOWEST, Math.max(LOWEST + 7, Math.min(7, baseHigh - 4))];
+        if (mode === "high") return [Math.min(HIGHEST - 7, Math.max(4, baseLow + 4)), HIGHEST];
+        return [LOWEST, HIGHEST];
+      };
 
       let bStart = 0;
       if (c === 0 && nFree > 0) {
-        const used = nFree >= 2 ? 2 : 1;
-        const space = blocks.slice(0, used).reduce((a, x) => a + x, 0);
+        const used = (nFree >= 2 && cycleBlocks[1] >= 8) ? 2 : 1;
+        const space = cycleBlocks.slice(0, used).reduce((a, x) => a + x, 0);
         const qLen = Math.max(2, Math.min(pakad.length, Math.floor(space / 2)));
         const quote = pakad.slice(-qLen);
         const half = (used === 2 && quote.length >= 4) ? Math.floor(quote.length / 2) : 0;
         const parts = half ? [quote.slice(0, half), quote.slice(half)] : [quote];
         for (let pi = 0; pi < parts.length; pi++) {
-          const part = parts[pi], length = blocks[pi];
+          const length = cycleBlocks[pi];
+          const part = parts[pi].slice(-Math.max(1, Math.min(parts[pi].length, length)));
           const groups = rhythmWithCount(part.length, length, syncopation, rng);
           addPhrase(step, groups, part, energy, section, groups[groups.length - 1][0] >= 4 ? 2 : 0);
           step += length;
@@ -947,7 +1034,7 @@
       }
 
       for (let b = bStart; b < nFree; b++) {
-        let length = blocks[b], rest = 0;
+        let length = cycleBlocks[b], rest = 0;
         if (b === 0 && samNote !== null) {
           const hold = (length >= 16 && energy < 0.5) ? 8 : Math.min(4, Math.max(2, Math.floor(length / 2)));
           if (length - hold >= 2) {
@@ -976,6 +1063,7 @@
             step += hold;
             length -= hold;
           }
+          samNote = null;
         } else if (b > 0 && length >= 6 && rng.random() < 0.35) {
           step += 2;
           length -= 2;
@@ -988,8 +1076,33 @@
           }
         }
 
+        // Dramatic pause (dam): let tanpura & tabla breathe for 1–2 beats before a burst,
+        // or occasionally drop out for a short block at high adventure.
+        const canPause = c > 0 && !isFinal && !(c === climax && b === 0) && b !== motifBlock && !lastBlockWasPause;
+        const pauseProb = (isShortTala ? 0.14 : 0.08) + 0.22 * adventure;
+        if (canPause && length >= 12 && rng.random() < pauseProb) {
+          if (length <= 14 && rng.random() < (0.28 * adventure)) {
+            // Full dramatic rhythmic breath: tabla & tanpura solo this short block
+            step += length;
+            lastBlockWasPause = true;
+            lastBlockWasChord = false;
+            lastShape = null;
+            continue;
+          }
+          const pauseSteps = (length >= 16 && rng.random() < 0.5) ? 8 : 4;
+          step += pauseSteps;
+          length -= pauseSteps;
+          lastBlockWasPause = true;
+        } else {
+          lastBlockWasPause = false;
+        }
+
         const following = b === nFree - 1 ? nextStart : null;
-        const phraseLow = following !== null ? LOWEST : low;
+        const [blkLow, blkHigh] = pickBlockRegister(following === null);
+        const phraseLow = following !== null ? LOWEST : blkLow;
+        const phraseHigh = following !== null ? Math.max(baseHigh, blkHigh) : blkHigh;
+        const allowOpenLandings = following === null && adventure >= 0.45 && rng.random() < (0.45 * adventure);
+        const blockRate = Math.min(maxRate, rate * (lastBlockWasPause ? 1.18 : (0.88 + 0.28 * rng.random())));
 
         // Shakti-inspired chordal punctuations & call-and-response
         const canChordInterlude = chords && chordPalette &&
@@ -1024,9 +1137,10 @@
               step += chordSpan;
               length -= chordSpan;
             }
-            const groups = makeRhythm(length, rate, syncopation, rng);
-            const [notes, shape] = choosePhrase(groups, scale, phraseLow, high, rng, {
-              previous: lastNote, following, energy, avoid: [lastShape, lastNote],
+            const groups = makeRhythm(length, blockRate, syncopation, rng);
+            const [notes, shape] = choosePhrase(groups, scale, phraseLow, phraseHigh, rng, {
+              previous: lastNote, following, energy, adventure, allowScaleLandings: allowOpenLandings,
+              avoid: [lastShape, lastNote],
             });
             lastShape = shape;
             if (groups[groups.length - 1][0] >= 4 && rng.random() < 0.55) rest = 2;
@@ -1066,9 +1180,10 @@
               lastShape = null;
               lastBlockWasChord = true;
             } else {
-              const groups = makeRhythm(length, rate, syncopation, rng);
-              const [notes, shape] = choosePhrase(groups, scale, phraseLow, high, rng, {
-                previous: lastNote, following, energy, avoid: [lastShape, lastNote],
+              const groups = makeRhythm(length, blockRate, syncopation, rng);
+              const [notes, shape] = choosePhrase(groups, scale, phraseLow, phraseHigh, rng, {
+                previous: lastNote, following, energy, adventure, allowScaleLandings: allowOpenLandings,
+                avoid: [lastShape, lastNote],
               });
               lastShape = shape;
               addPhrase(step, groups, notes, energy, section, rest);
@@ -1085,7 +1200,7 @@
               groups = motif.slice(0, -1).concat([[motif[motif.length - 1][0] + length - motifLen * nCopies]]);
             }
             const options = [];
-            for (let landing = phraseLow; landing <= high; landing++) {
+            for (let landing = phraseLow; landing <= phraseHigh; landing++) {
               const notes = lineTo(landing, motifShape, groups, scale);
               if (scale.names[mod12(landing)] === undefined || !notes || Math.min(...notes) < LOWEST) continue;
               if (Math.max(...notes) > HIGHEST || (k === nCopies - 1 && scale.restNotes[mod12(landing)] === undefined)) continue;
@@ -1094,7 +1209,7 @@
               let near = leaps.reduce((s, lp) => s + lp + 2 * Math.max(0, lp - 5), 0);
               near += landing === lastNote ? 6 : 0;
               const meanN = notes.reduce((a, x) => a + x, 0) / notes.length;
-              near += 0.6 * Math.abs(meanN - (phraseLow + high) / 2.0);
+              near += 0.6 * Math.abs(meanN - (phraseLow + phraseHigh) / 2.0);
               options.push([near + rng.normal(0, 1.5), notes]);
             }
             let notes;
@@ -1102,8 +1217,8 @@
               options.sort((a, b) => a[0] - b[0]);
               notes = options[0][1];
             } else {
-              notes = choosePhrase(groups, scale, phraseLow, high, rng, {
-                previous: lastNote, following, energy,
+              notes = choosePhrase(groups, scale, phraseLow, phraseHigh, rng, {
+                previous: lastNote, following, energy, adventure,
               })[0];
             }
             addPhrase(step, groups, notes, energy, section);
@@ -1114,15 +1229,26 @@
           lastShape = null;
           lastBlockWasChord = false;
         } else {
-          const groups = makeRhythm(length, rate, syncopation, rng);
-          const [notes, shape] = choosePhrase(groups, scale, phraseLow, high, rng, {
-            previous: lastNote, following, energy, avoid: [lastShape, lastNote],
-          });
-          lastShape = shape;
-          if (groups[groups.length - 1][0] >= 4 && rng.random() < 0.6) rest = 2;
-          addPhrase(step, groups, notes, energy, section, rest);
-          lastNote = notes[notes.length - 1];
-          step += length;
+          // For long fused blocks (e.g. 32-40 steps), split into 2 linked sub-phrases for breathing
+          const subLengths = length > 24 ? [Math.floor(length / 2), length - Math.floor(length / 2)] : [length];
+          for (let si = 0; si < subLengths.length; si++) {
+            const subLen = subLengths[si];
+            const isSubLast = si === subLengths.length - 1;
+            const groups = makeRhythm(subLen, blockRate, syncopation, rng);
+            const [notes, shape] = choosePhrase(groups, scale, phraseLow, phraseHigh, rng, {
+              previous: lastNote,
+              following: isSubLast ? following : null,
+              energy,
+              adventure,
+              allowScaleLandings: allowOpenLandings || !isSubLast,
+              avoid: [lastShape, lastNote],
+            });
+            lastShape = shape;
+            const subRest = (groups[groups.length - 1][0] >= 4 && rng.random() < 0.6) ? 2 : 0;
+            addPhrase(step, groups, notes, energy, section, subRest);
+            lastNote = notes[notes.length - 1];
+            step += subLen;
+          }
           lastBlockWasChord = false;
         }
       }
@@ -1140,11 +1266,11 @@
       } else if (toClimax) {
         const groups = makeRhythm(lastBlock, rate, syncopation, rng);
         const notes = choosePhrase(groups.concat([[1]]), scale, LOWEST, HIGHEST, rng, {
-          previous: lastNote, landings: [12], energy, avoid: ["fall", "valley", "hover"],
+          previous: lastNote, landings: [12], energy, adventure, avoid: ["fall", "valley", "hover"],
         })[0];
         addPhrase(step, groups, notes.slice(0, -1), energy, section);
         samNote = notes[notes.length - 1];
-      } else {
+      } else if (doRefrain) {
         const start = cycleStart + cycleSteps - refrainSteps;
         if (events.length && start - step > 4) {
           const lastEv = events[events.length - 1];
@@ -1153,6 +1279,9 @@
         }
         addPhrase(start, refrain, refrainNotes.slice(0, -1), energy, section);
         samNote = refrainNotes[refrainNotes.length - 1];
+      } else {
+        // Open multi-avartan flow: carry momentum smoothly across sam into the next cycle!
+        samNote = null;
       }
     }
 
@@ -1750,8 +1879,75 @@
     return lines.join("\n") + "\n";
   }
 
+  function buildRagaScalePreview(ragaInfo, tradition = "hindustani", sa = "D3", bpm = 108) {
+    const trad = String(tradition || "hindustani").toLowerCase();
+    const saHz = parseRootHz(sa || "D3");
+    const saMidi = Math.round(69 + 12 * Math.log2(saHz / 440.0));
+    const scale = buildScale(ragaInfo, trad);
+    const overrides = ragaInfo.shruti_overrides || {};
+    const aro = (ragaInfo.arohana || []).slice();
+    const ava = (ragaInfo.avarohana || []).slice();
+    const stepSec = 60.0 / Math.max(60, Math.min(180, Number(bpm) || 108)) / STEPS;
+
+    const events = [];
+    let step = 0;
+    const pushSwar = (rawSwar, steps, section, accent, vel) => {
+      const pitch = swarToSemitone(rawSwar, trad);
+      const sw = swarName(pitch, scale);
+      const midiVal = saMidi + pitch;
+      events.push({
+        type: "note",
+        swar: sw,
+        note_name: midiToWesternNote(midiVal, saMidi, sa),
+        freq: swarToHz(sw, saHz, trad, overrides),
+        midi: midiVal,
+        step,
+        steps,
+        start_sec: step * stepSec,
+        dur_sec: steps * stepSec,
+        velocity: vel,
+        accent,
+        label: sw,
+        section,
+        slide_from_hz: null,
+      });
+      step += steps;
+    };
+
+    const aroSec = trad === "carnatic" ? "arohanam" : "arohana";
+    const avaSec = trad === "carnatic" ? "avarohanam" : "avarohana";
+    aro.forEach((sw, idx) => {
+      const isEnd = idx === aro.length - 1;
+      pushSwar(sw, isEnd ? 6 : 3, aroSec, idx === 0 || isEnd, isEnd ? 92 : 82);
+    });
+    // Brief breath at top Sa before descending
+    step += 2;
+    ava.forEach((sw, idx) => {
+      const isEnd = idx === ava.length - 1;
+      pushSwar(sw, isEnd ? 8 : 3, avaSec, idx === 0 || isEnd, isEnd ? 94 : 80);
+    });
+
+    const lastEv = events[events.length - 1];
+    const durationSec = lastEv ? Number((lastEv.start_sec + lastEv.dur_sec).toFixed(2)) : 0;
+    const hasPa = Object.values(scale.names).includes("P");
+
+    return {
+      tradition: trad,
+      raga: ragaInfo.key,
+      raga_name: ragaInfo.name,
+      sa,
+      sa_hz: saHz,
+      sa_midi: saMidi,
+      has_pa: hasPa,
+      bpm: Number(bpm) || 108,
+      duration_sec: durationSec,
+      events,
+    };
+  }
+
   const api = {
     generateImprovisation,
+    buildRagaScalePreview,
     writeMidiBytes,
     writeMusicXmlString,
     midiToWesternNote,
