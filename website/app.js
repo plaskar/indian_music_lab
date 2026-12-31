@@ -250,7 +250,11 @@ function bindUI() {
     state.spessa.stop();
     await state.spessa.ensureSoundFont($("ctrl-soundfont").value, prog);
     if (state.lastData && state.lastData.engine === "client-js") {
-      await state.spessa.loadPiece(state.lastData, { program: prog, drone: $("ctrl-drone").checked });
+      await state.spessa.loadPiece(state.lastData, {
+        program: prog,
+        drone: $("ctrl-drone").checked,
+        tabla: $("ctrl-tabla").checked,
+      });
       refreshClientMidiDownload(state.lastData, prog);
       if (wasPlaying) await state.spessa.play();
     }
@@ -265,9 +269,16 @@ function bindUI() {
       await state.spessa.loadPiece(state.lastData, {
         program: Number($("ctrl-instrument").value),
         drone: $("ctrl-drone").checked,
+        tabla: $("ctrl-tabla").checked,
       });
       if (wasPlaying) await state.spessa.play();
     }
+  });
+  $("ctrl-drone").addEventListener("change", (e) => {
+    if (state.spessa) state.spessa.setDroneEnabled(e.target.checked);
+  });
+  $("ctrl-tabla").addEventListener("change", (e) => {
+    if (state.spessa) state.spessa.setTablaEnabled(e.target.checked);
   });
   $("btn-load-sf").addEventListener("click", () => $("input-local-sf").click());
   $("input-local-sf").addEventListener("change", async (e) => {
@@ -289,13 +300,16 @@ function bindUI() {
     const origText = link.textContent;
     link.textContent = "⏳ Rendering WAV...";
     try {
+      state.spessa.includeDrone = $("ctrl-drone").checked;
+      state.spessa.includeTabla = $("ctrl-tabla").checked;
       const blob = await state.spessa.exportWavBlob();
       if (!blob) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       const m = state.lastMeta || { raga: "raga", tala: "tala", seed: "0" };
+      const instTag = ({ 24: "nylon", 25: "steel", 26: "jazz", 104: "sitar" })[state.spessa.program] || `gm${state.spessa.program}`;
       a.href = url;
-      a.download = `improv_${m.raga}_${m.tala}_seed${m.seed}.wav`;
+      a.download = `improv_${m.raga}_${m.tala}_${instTag}_seed${m.seed}.wav`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -549,6 +563,7 @@ async function generatePiece() {
     adventure: Number($("ctrl-adventure").value),
     seed: rawSeed === "" || rawSeed.toLowerCase() === "random" ? "random" : Number(rawSeed),
     drone: $("ctrl-drone").checked,
+    tabla: $("ctrl-tabla").checked,
     chords: $("ctrl-chords").checked,
   };
 
@@ -571,7 +586,11 @@ async function generatePiece() {
 
       const prog = Number($("ctrl-instrument").value);
       if (state.spessa) {
-        await state.spessa.loadPiece(data, { program: prog, drone: payload.drone });
+        await state.spessa.loadPiece(data, {
+          program: prog,
+          drone: payload.drone,
+          tabla: payload.tabla,
+        });
       }
 
       // Wire instant client-side MIDI, MusicXML, and WAV downloads
@@ -857,9 +876,31 @@ async function previewTala() {
   const tala = getActiveTala();
   const btn = $("btn-preview-tala");
   const audio = $("tala-audio");
+  hideError();
+
+  // Client-side JS mode: play 2 cycles directly with our bundled acoustic tabla samples
+  if (state.engine === "client" && state.spessa) {
+    btn.disabled = true;
+    btn.textContent = "▶ Playing...";
+    try {
+      const bpm = Number($("ctrl-bpm").value) || tala.default_bpm || 90;
+      const saHz = window.IMLComposer.parseRootHz($("ctrl-sa").value || "D3");
+      const saMidi = Math.round(69 + 12 * Math.log2(saHz / 440.0));
+      const durSec = await state.spessa.previewTala(tala, state.tradition, bpm, saMidi);
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = t("previewTala");
+      }, Math.min(18000, Math.max(800, Math.round(durSec * 1000))));
+    } catch (err) {
+      showError(err.message);
+      btn.disabled = false;
+      btn.textContent = t("previewTala");
+    }
+    return;
+  }
+
   btn.disabled = true;
   btn.textContent = t("rendering");
-  hideError();
   try {
     const res = await fetch("/api/preview-tala", {
       method: "POST",
