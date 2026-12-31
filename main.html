@@ -14,15 +14,19 @@
     <!-- =================================================================== -->
     <div id="setup-view" class="setup-shell">
       <header class="setup-topbar">
-        <div class="brand brand-inline">
-          <div class="brand-mark js-brand-mark" aria-hidden="true">स</div>
-          <div>
-            <h1 class="js-brand-title">Indian Music Lab</h1>
-            <p class="brand-sub js-brand-sub">Raga &amp; Tala Improviser</p>
+        <div class="brand-cluster">
+          <div class="brand brand-inline">
+            <div class="brand-mark js-brand-mark" aria-hidden="true">स</div>
+            <div>
+              <h1 class="js-brand-title">Indian Music Lab</h1>
+              <p class="brand-sub js-brand-sub">Raga &amp; Tala Improviser</p>
+            </div>
           </div>
+          <span class="brand-credit" data-i18n="createdBy">Created by Pritam Laskar (using Gemini)</span>
         </div>
 
         <div class="setup-topbar-actions">
+          <button id="btn-open-welcome" type="button" class="btn-ghost btn-sm" data-i18n="guideBtn">? 3-Step Guide</button>
           <button id="btn-back-to-piece" type="button" class="btn-ghost btn-sm hidden" data-i18n="backToPiece">Back to Generated Piece →</button>
           <div class="lang-switch lang-switch-inline" role="group" aria-label="Language">
             <button type="button" class="lang-btn active" data-lang="en" aria-pressed="true">English</button>
@@ -112,10 +116,6 @@
             <h3 data-i18n="stepSettingsTitle">2. Improvisation Settings</h3>
             <span class="subtle-tag" data-i18n="controlsSub">Client-Side JS + SpessaSynth (SF2/SF3)</span>
           </div>
-          <button id="btn-generate" class="btn-primary" type="button">
-            <span class="btn-icon" aria-hidden="true">▶</span>
-            <span class="btn-label" data-i18n="generateBtn">Generate Improvisation</span>
-          </button>
         </div>
 
         <!-- Single-source-of-truth parameter controls (reparented to sidebar in Studio mode) -->
@@ -202,7 +202,7 @@
             <span class="status-dot ok"></span>
             <span class="js-client-status" data-i18n="clientReady">Client-side JS ready · Zero server required</span>
           </span>
-          <button id="btn-generate-bottom" class="btn-primary" type="button">
+          <button id="btn-generate" class="btn-primary btn-generate-main" type="button">
             <span class="btn-icon" aria-hidden="true">▶</span>
             <span class="btn-label" data-i18n="generateBtn">Generate Improvisation</span>
           </button>
@@ -217,12 +217,15 @@
       <!-- Left Sidebar: Chosen Raga, Chosen Tala, and Editable Settings -->
       <aside class="studio-sidebar" aria-label="Chosen Raga, Tala and Settings">
         <div class="sidebar-top">
-          <div class="brand brand-compact">
-            <div class="brand-mark js-brand-mark" aria-hidden="true">स</div>
-            <div>
-              <h1 class="js-brand-title">Indian Music Lab</h1>
-              <p class="brand-sub js-brand-sub">Raga &amp; Tala Improviser</p>
+          <div class="brand-compact-wrap">
+            <div class="brand">
+              <div class="brand-mark js-brand-mark" aria-hidden="true">स</div>
+              <div>
+                <h1 class="js-brand-title">Indian Music Lab</h1>
+                <p class="brand-sub js-brand-sub">Raga &amp; Tala Improviser</p>
+              </div>
             </div>
+            <p class="brand-credit-compact" data-i18n="createdBy">Created by Pritam Laskar (using Gemini)</p>
           </div>
 
           <div class="lang-switch" role="group" aria-label="Language">
@@ -315,17 +318,32 @@
 
         <div id="error-banner" class="error-banner hidden" role="alert"></div>
 
-        <!-- Top User Controls & Mixer Card -->
+        <!-- Top User Controls & Hero Player Card -->
         <section class="card studio-controls-card" id="studio-controls-bar">
-          <div class="spessa-transport">
-            <button id="btn-spessa-play" class="btn-primary btn-sm" type="button">▶ Play</button>
-            <button id="btn-spessa-stop" class="btn-ghost btn-sm" type="button">⏹ Stop</button>
-            <input type="range" id="spessa-seek" class="spessa-seek" min="0" max="100" step="0.05" value="0" />
-            <span id="spessa-time" class="spessa-time">0:00 / 0:00</span>
+          <div class="studio-piece-header">
+            <div class="studio-piece-title-wrap">
+              <h2 id="studio-piece-title" class="studio-piece-title">Raga Yaman · Teental</h2>
+              <div class="stats-row" id="piece-stats"></div>
+            </div>
             <div id="download-links" class="download-links">
+              <span class="download-label" data-i18n="downloadLabel">Download:</span>
               <a id="dl-audio" class="btn-ghost btn-sm" href="#export-audio" data-i18n="dlAudio">⬇ WAV</a>
               <a id="dl-xml" class="btn-ghost btn-sm" download data-i18n="dlXml">⬇ MuseScore</a>
               <a id="dl-mid" class="btn-ghost btn-sm" download data-i18n="dlMid">⬇ MIDI</a>
+            </div>
+          </div>
+
+          <div class="spessa-transport spessa-transport-hero">
+            <div class="hero-transport-buttons">
+              <button id="btn-spessa-play" class="btn-primary btn-play-hero" type="button">
+                <span class="play-hero-icon" aria-hidden="true">▶</span>
+                <span class="play-hero-label" data-i18n="btnPlay">Play</span>
+              </button>
+              <button id="btn-spessa-stop" class="btn-ghost btn-stop-hero" type="button" data-i18n="btnStop">⏹ Stop</button>
+            </div>
+            <div class="hero-seek-row">
+              <input type="range" id="spessa-seek" class="spessa-seek" min="0" max="100" step="0.05" value="0" aria-label="Playback position" />
+              <span id="spessa-time" class="spessa-time">0:00 / 0:00</span>
             </div>
           </div>
 
@@ -356,35 +374,137 @@
           <div id="spessa-status" class="spessa-status">SpessaSynth ready — press Play to load SoundFont</div>
         </section>
 
-        <!-- Spacious Generated Piece Card -->
-        <section class="card output-card" id="output-panel">
-          <div class="output-head-row">
-            <h3 data-i18n="generatedPiece">Generated Piece</h3>
-            <div class="stats-row" id="piece-stats"></div>
-          </div>
+        <!-- Collapsible Notation & Swara Drawer (Hidden by default until user clicks/touches) -->
+        <section class="card output-card output-card-collapsed" id="output-panel">
+          <button id="btn-toggle-notation" class="notation-toggle-btn" type="button" aria-expanded="false" aria-controls="notation-body">
+            <span class="notation-toggle-left">
+              <span class="notation-toggle-icon" aria-hidden="true">🎼</span>
+              <span class="notation-toggle-text">
+                <strong id="notation-toggle-title" data-i18n="showNotationBtn">Show Swara Flow, Western Notation &amp; Guitar Tabs</strong>
+                <span class="notation-toggle-sub" data-i18n="showNotationSub">Tap or click to view Live Swar Flow, Western notes, Guitar Tablature, or Cycle Grid</span>
+              </span>
+            </span>
+            <span class="notation-toggle-chevron" aria-hidden="true">▾</span>
+          </button>
 
-          <div class="view-tabs">
-            <button class="view-tab active" data-view="flow" data-i18n="tabSwarFlow">Live Swar Flow</button>
-            <button class="view-tab" data-view="notes" data-i18n="tabNoteFlow">Live Note Flow</button>
-            <button class="view-tab" data-view="tab" data-i18n="tabGuitarTab">Guitar Tablature</button>
-            <button class="view-tab" data-view="grid" data-i18n="tabTextGrid">Cycle Text Grid</button>
-          </div>
-
-          <div id="view-flow" class="swar-flow-container"></div>
-          <div id="view-notes" class="swar-flow-container hidden"></div>
-          <div id="view-tab" class="tab-view hidden">
-            <div class="tab-toolbar">
-              <span id="tab-tuning-label" class="subtle-tag">Tuning: E A D G B e (Standard) · / slide up · \ slide down (meend)</span>
-              <div class="tab-actions">
-                <button id="btn-copy-tab" class="btn-ghost btn-sm" type="button" data-i18n="copyTab">📋 Copy ASCII Tab</button>
-                <button id="btn-download-tab" class="btn-ghost btn-sm" type="button" data-i18n="downloadTab">⬇ Download .txt</button>
-              </div>
+          <div id="notation-body" class="notation-body hidden">
+            <div class="view-tabs">
+              <button class="view-tab active" data-view="flow" data-i18n="tabSwarFlow">Live Swar Flow</button>
+              <button class="view-tab" data-view="notes" data-i18n="tabNoteFlow">Live Note Flow</button>
+              <button class="view-tab" data-view="tab" data-i18n="tabGuitarTab">Guitar Tablature</button>
+              <button class="view-tab" data-view="grid" data-i18n="tabTextGrid">Cycle Text Grid</button>
             </div>
-            <pre id="tab-pre" class="tab-pre"></pre>
+
+            <div id="view-flow" class="swar-flow-container"></div>
+            <div id="view-notes" class="swar-flow-container hidden"></div>
+            <div id="view-tab" class="tab-view hidden">
+              <div class="tab-toolbar">
+                <span id="tab-tuning-label" class="subtle-tag">Tuning: E A D G B e (Standard) · / slide up · \ slide down (meend)</span>
+                <div class="tab-actions">
+                  <button id="btn-copy-tab" class="btn-ghost btn-sm" type="button" data-i18n="copyTab">📋 Copy ASCII Tab</button>
+                  <button id="btn-download-tab" class="btn-ghost btn-sm" type="button" data-i18n="downloadTab">⬇ Download .txt</button>
+                </div>
+              </div>
+              <pre id="tab-pre" class="tab-pre"></pre>
+            </div>
+            <pre id="view-grid" class="notation-grid hidden"></pre>
           </div>
-          <pre id="view-grid" class="notation-grid hidden"></pre>
         </section>
       </main>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- INITIAL 3-LANGUAGE ONBOARDING POPUP (3 Steps: Raga/Tala -> Settings -> Generate) -->
+  <!-- ===================================================================== -->
+  <div id="welcome-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="welcome-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="brand">
+          <div class="brand-mark js-brand-mark" aria-hidden="true">स</div>
+          <div>
+            <h2 id="welcome-modal-title" class="modal-title" data-i18n="welcomeTitle">How to Use Indian Music Lab</h2>
+            <p class="modal-subtitle" data-i18n="welcomeSub">3 simple steps · Click any language card to select your interface language</p>
+          </div>
+        </div>
+        <button id="btn-welcome-close" type="button" class="modal-close-btn" aria-label="Close">×</button>
+      </div>
+
+      <div class="welcome-lang-grid">
+        <!-- English -->
+        <button type="button" class="welcome-lang-card active" data-welcome-lang="en" aria-pressed="true">
+          <div class="welcome-lang-head">
+            <span class="welcome-lang-name">English</span>
+            <span class="welcome-lang-pill">Selected</span>
+          </div>
+          <ol class="welcome-steps">
+            <li>
+              <span class="welcome-step-num">1</span>
+              <span><strong>Pick Raga &amp; Tala</strong> — Choose Hindustani or Carnatic and preview scales or beats.</span>
+            </li>
+            <li>
+              <span class="welcome-step-num">2</span>
+              <span><strong>Pick Settings</strong> — Adjust cycles, tempo (BPM), density, drone &amp; tabla.</span>
+            </li>
+            <li>
+              <span class="welcome-step-num">3</span>
+              <span><strong>Generate</strong> — Press <em>Generate Improvisation</em>, listen, and open notation anytime.</span>
+            </li>
+          </ol>
+        </button>
+
+        <!-- Hindi -->
+        <button type="button" class="welcome-lang-card" data-welcome-lang="hi" aria-pressed="false">
+          <div class="welcome-lang-head">
+            <span class="welcome-lang-name">हिन्दी</span>
+            <span class="welcome-lang-pill">चयनित</span>
+          </div>
+          <ol class="welcome-steps">
+            <li>
+              <span class="welcome-step-num">१</span>
+              <span><strong>राग और ताल चुनें</strong> — हिन्दुस्तानी या कर्नाटक राग व ताल चुनें और सुनें।</span>
+            </li>
+            <li>
+              <span class="welcome-step-num">२</span>
+              <span><strong>सेटिंग्स चुनें</strong> — आवर्तन, लय (BPM), घनत्व, तानपूरा और तबला सेट करें।</span>
+            </li>
+            <li>
+              <span class="welcome-step-num">३</span>
+              <span><strong>बनाएँ (Generate)</strong> — <em>इम्प्रोवाइज़ेशन बनाएँ</em> दबाएँ, सुनें और चाहें तो स्वरलिपि देखें।</span>
+            </li>
+          </ol>
+        </button>
+
+        <!-- Bengali -->
+        <button type="button" class="welcome-lang-card" data-welcome-lang="bn" aria-pressed="false">
+          <div class="welcome-lang-head">
+            <span class="welcome-lang-name">বাংলা</span>
+            <span class="welcome-lang-pill">নির্বাচিত</span>
+          </div>
+          <ol class="welcome-steps">
+            <li>
+              <span class="welcome-step-num">১</span>
+              <span><strong>রাগ ও তাল বাছুন</strong> — হিন্দুস্তানি বা কর্ণাটকি রাগ ও তাল নির্বাচন করে শুনে নিন।</span>
+            </li>
+            <li>
+              <span class="welcome-step-num">২</span>
+              <span><strong>সেটিংস ঠিক করুন</strong> — আবর্তন, লয় (BPM), ঘনত্ব, তানপুরা ও তবলা সাজিয়ে নিন।</span>
+            </li>
+            <li>
+              <span class="welcome-step-num">৩</span>
+              <span><strong>তৈরি করুন (Generate)</strong> — <em>ইমপ্রোভাইজেশন তৈরি করুন</em> ক্লিক করুন, শুনুন ও স্বরলিপি দেখুন।</span>
+            </li>
+          </ol>
+        </button>
+      </div>
+
+      <div class="modal-footer">
+        <label class="welcome-optout">
+          <input type="checkbox" id="chk-welcome-hide" />
+          <span data-i18n="welcomeDontShow">Don't show on startup</span>
+        </label>
+        <button id="btn-welcome-start" type="button" class="btn-primary btn-welcome-start" data-i18n="welcomeStart">Get Started →</button>
+      </div>
     </div>
   </div>
 

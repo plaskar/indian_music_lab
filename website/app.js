@@ -3,6 +3,7 @@
 const state = {
   lang: (typeof localStorage !== "undefined" && localStorage.getItem("iml_lang")) || "en",
   mode: "setup", // "setup" | "studio"
+  notationOpen: false,
   catalog: null,
   tradition: "hindustani",
   selectedRaga: { hindustani: "yaman", carnatic: "kalyani" },
@@ -87,6 +88,9 @@ function applyLanguage(lang) {
     el.textContent = t(el.dataset.i18n);
   });
 
+  syncWelcomeLangCards();
+  updatePlayButtonState(Boolean(state.spessa && state.spessa.isPlaying));
+  updateNotationToggleUI();
   updatePreviewButtons();
 
   if (state.catalog) {
@@ -143,7 +147,95 @@ function init() {
     renderSelectionDetails();
   }
   syncVolumeControls();
+  setNotationOpen(false);
   setViewMode("setup");
+  maybeShowWelcomeModal();
+}
+
+function syncWelcomeLangCards() {
+  document.querySelectorAll(".welcome-lang-card").forEach((card) => {
+    const active = card.dataset.welcomeLang === state.lang;
+    card.classList.toggle("active", active);
+    card.setAttribute("aria-pressed", String(active));
+  });
+}
+
+function openWelcomeModal() {
+  const modal = $("welcome-modal");
+  if (!modal) return;
+  syncWelcomeLangCards();
+  const chk = $("chk-welcome-hide");
+  if (chk) {
+    try { chk.checked = localStorage.getItem("iml_hide_welcome") === "1"; } catch {}
+  }
+  modal.classList.remove("hidden");
+  const startBtn = $("btn-welcome-start");
+  if (startBtn) startBtn.focus();
+}
+
+function closeWelcomeModal() {
+  const modal = $("welcome-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  const chk = $("chk-welcome-hide");
+  if (chk) {
+    try {
+      if (chk.checked) {
+        localStorage.setItem("iml_hide_welcome", "1");
+      } else {
+        localStorage.removeItem("iml_hide_welcome");
+      }
+    } catch {}
+  }
+  modal.classList.add("hidden");
+}
+
+function maybeShowWelcomeModal() {
+  let hidden = false;
+  try {
+    hidden = localStorage.getItem("iml_hide_welcome") === "1";
+  } catch {}
+  if (!hidden) {
+    openWelcomeModal();
+  }
+}
+
+function updatePlayButtonState(playing) {
+  const playBtn = $("btn-spessa-play");
+  if (!playBtn) return;
+  const iconEl = playBtn.querySelector(".play-hero-icon");
+  const labelEl = playBtn.querySelector(".play-hero-label");
+  if (iconEl) iconEl.textContent = playing ? "⏸" : "▶";
+  if (labelEl) labelEl.textContent = playing ? t("btnPause") : t("btnPlay");
+  playBtn.classList.toggle("is-playing", Boolean(playing));
+}
+
+function updateNotationToggleUI() {
+  const btn = $("btn-toggle-notation");
+  const title = $("notation-toggle-title");
+  const sub = btn && btn.querySelector(".notation-toggle-sub");
+  const body = $("notation-body");
+  const panel = $("output-panel");
+  if (!btn || !body || !panel) return;
+
+  btn.setAttribute("aria-expanded", String(state.notationOpen));
+  body.classList.toggle("hidden", !state.notationOpen);
+  panel.classList.toggle("output-card-collapsed", !state.notationOpen);
+  if (title) {
+    title.textContent = state.notationOpen ? t("hideNotationBtn") : t("showNotationBtn");
+  }
+  if (sub) {
+    sub.textContent = state.notationOpen ? t("hideNotationSub") : t("showNotationSub");
+  }
+}
+
+function setNotationOpen(open) {
+  state.notationOpen = Boolean(open);
+  updateNotationToggleUI();
+  if (state.notationOpen && state.activeNoteIdx >= 0) {
+    const idx = state.activeNoteIdx;
+    state.activeNoteIdx = -1;
+    highlightNote(idx);
+  }
 }
 
 function syncVolumeControls() {
@@ -182,7 +274,6 @@ function initSpessaPlayer() {
     onTimeUpdate: (cur, dur, playing) => {
       const seek = $("spessa-seek");
       const timeEl = $("spessa-time");
-      const playBtn = $("btn-spessa-play");
       if (seek && dur > 0) {
         seek.max = String(dur);
         seek.value = String(cur);
@@ -190,16 +281,13 @@ function initSpessaPlayer() {
       if (timeEl) {
         timeEl.textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
       }
-      if (playBtn) {
-        playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
-      }
+      updatePlayButtonState(playing);
       if (playing) {
         syncPlayingTime(cur);
       }
     },
     onEnded: () => {
-      const playBtn = $("btn-spessa-play");
-      if (playBtn) playBtn.textContent = "▶ Play";
+      updatePlayButtonState(false);
       highlightNote(-1);
     },
   });
@@ -282,9 +370,31 @@ function bindUI() {
     if (state.lastData) setViewMode("studio");
   });
 
+  // Welcome 3-language onboarding popup
+  $("btn-open-welcome").addEventListener("click", openWelcomeModal);
+  $("btn-welcome-close").addEventListener("click", closeWelcomeModal);
+  $("btn-welcome-start").addEventListener("click", closeWelcomeModal);
+  $("welcome-modal").addEventListener("click", (e) => {
+    if (e.target === $("welcome-modal")) closeWelcomeModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("welcome-modal").classList.contains("hidden")) {
+      closeWelcomeModal();
+    }
+  });
+  document.querySelectorAll(".welcome-lang-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      applyLanguage(card.dataset.welcomeLang);
+    });
+  });
+
+  // Notation / Swara / Tab drawer toggle (collapsed by default)
+  $("btn-toggle-notation").addEventListener("click", () => {
+    setNotationOpen(!state.notationOpen);
+  });
+
   // Generate / Regenerate triggers
   $("btn-generate").addEventListener("click", generatePiece);
-  $("btn-generate-bottom").addEventListener("click", generatePiece);
   $("btn-regenerate").addEventListener("click", generatePiece);
   $("btn-mobile-regen").addEventListener("click", generatePiece);
 
@@ -561,6 +671,10 @@ function renderSelectionDetails() {
 
   $("mobile-raga-name").textContent = rName;
   $("mobile-tala-name").textContent = `${tName} · ${tala.beats} ${bUnit}`;
+  const studioTitle = $("studio-piece-title");
+  if (studioTitle) {
+    studioTitle.textContent = `${rName} · ${tName}`;
+  }
 }
 
 function renderChips(container, items, cls) {
@@ -733,6 +847,9 @@ async function generatePiece() {
     renderGuitarTab(data.guitar_tab);
     $("view-grid").textContent = data.notation || "";
 
+    if (state.mode !== "studio") {
+      setNotationOpen(false);
+    }
     setViewMode("studio");
   } catch (err) {
     showError(`Generation failed: ${err.message}`);
