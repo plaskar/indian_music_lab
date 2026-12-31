@@ -1,9 +1,9 @@
 /*
  * website/spessa_player.js — Client-Side SpessaSynth v4 (SF2/SF3) + Tanpura Drone Engine
  * =======================================================================================
- * Plays generated MIDI directly in the browser using real open-source SoundFonts
- * (MuseScore General split SF3, GeneralUser GS, Full MuseScore General, or any local
- * .sf2/.sf3 file dropped by the user), paired with a Web Audio Tanpura/Tambura drone.
+ * Plays generated MIDI directly in the browser using the bundled MIT-licensed
+ * MuseScore General split SF3 SoundFonts (or any local .sf2/.sf3 file loaded
+ * by the user), paired with a Web Audio Tanpura/Tambura drone.
  *
  * Automatically falls back to a built-in Web Audio plucked-guitar synth if offline
  * or if a remote SoundFont cannot be reached.
@@ -22,22 +22,19 @@
 
   const SOUNDFONT_PRESETS = {
     musescore_split: {
-      label: "MuseScore General — Guitar Pack (MIT, fast ~2 MB)",
+      label: "MuseScore General — Bundled (MIT, local)",
       type: "split_gm",
+      localBaseUrl: "website/soundfonts/",
+      localFiles: {
+        24: "024.sf3",
+        25: "025.sf3",
+        26: "026.sf3",
+        104: "104.sf3",
+      },
       indexUrls: [
         "https://cdn.jsdelivr.net/gh/hikashop-nicolas/scoredit-sounds@master/gm/index.json",
         "https://cdn.jsdelivr.net/gh/hikashop-nicolas/scoredit-sounds@main/gm/index.json",
       ],
-    },
-    generaluser: {
-      label: "GeneralUser GS (Full GM, ~30 MB)",
-      type: "single",
-      url: "https://cdn.jsdelivr.net/gh/mrbumpy409/GeneralUser-GS@main/GeneralUser-GS.sf2",
-    },
-    musescore_full: {
-      label: "MuseScore General Full (.sf3, MIT, ~35 MB)",
-      type: "single",
-      url: "https://raw.githubusercontent.com/wrightflyer/SF2_SoundFonts/master/MuseScore_General.sf3",
     },
     builtin: {
       label: "Built-in Offline Web Audio Guitar (0 MB)",
@@ -283,9 +280,22 @@
     }
 
     async _fetchSplitGuitarSf(program) {
+      const preset = SOUNDFONT_PRESETS.musescore_split;
+      const localFile = preset.localFiles && preset.localFiles[Number(program)];
+      if (localFile) {
+        try {
+          const localRes = await fetch(preset.localBaseUrl + localFile);
+          if (localRes.ok) {
+            return await localRes.arrayBuffer();
+          }
+        } catch (e) {
+          console.warn("[SpessaPlayer] Local bundled SoundFont fetch failed, trying CDN:", e);
+        }
+      }
+
       if (!this.splitIndexCache) {
         let baseUrl = null, idxData = null;
-        for (const url of SOUNDFONT_PRESETS.musescore_split.indexUrls) {
+        for (const url of preset.indexUrls) {
           try {
             const res = await fetch(url);
             if (res.ok) {
@@ -349,20 +359,14 @@
         } else if (this.sfCache.has(cacheKey)) {
           buffer = this.sfCache.get(cacheKey);
         } else if (presetKey === "musescore_split") {
-          this.onStatus("Downloading MuseScore guitar SoundFont (~2 MB)...", "loading");
-          try {
-            buffer = await this._fetchSplitGuitarSf(this.program);
-          } catch (splitErr) {
-            console.warn("[SpessaPlayer] Split SF failed, falling back to GeneralUser GS:", splitErr);
-            this.onStatus("Downloading GeneralUser GS SoundFont (~30 MB)...", "loading");
-            const r = await fetch(SOUNDFONT_PRESETS.generaluser.url);
-            if (!r.ok) throw new Error(`GeneralUser GS fetch failed (${r.status})`);
-            buffer = await r.arrayBuffer();
-            cacheKey = "generaluser";
-          }
+          this.onStatus("Loading bundled MuseScore SoundFont...", "loading");
+          buffer = await this._fetchSplitGuitarSf(this.program);
           this.sfCache.set(cacheKey, buffer);
         } else {
           const preset = SOUNDFONT_PRESETS[presetKey];
+          if (!preset || !preset.url) {
+            throw new Error(`Unknown SoundFont preset: ${presetKey}`);
+          }
           this.onStatus(`Downloading ${preset.label}...`, "loading");
           const res = await fetch(preset.url);
           if (!res.ok) throw new Error(`SoundFont download failed (${res.status})`);

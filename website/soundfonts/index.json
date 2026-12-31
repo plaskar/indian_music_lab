@@ -1,0 +1,22 @@
+{
+  "24": {
+    "name": "Nylon String Guitar",
+    "file": "024.sf3",
+    "bytes": 257516
+  },
+  "25": {
+    "name": "Steel String Guitar",
+    "file": "025.sf3",
+    "bytes": 340290
+  },
+  "26": {
+    "name": "Jazz Guitar",
+    "file": "026.sf3",
+    "bytes": 183324
+  },
+  "104": {
+    "name": "Sitar",
+    "file": "104.sf3",
+    "bytes": 95650
+  }
+}

@@ -45,3 +45,9 @@ The tala, raga and transcription modules do not import each other; `improvised_r
 - It is about 29 MB because the audio players are embedded in cell outputs. Don't read it whole; extract the cell sources with a short Python script.
 - To edit by script, save with `json.dumps(nb, indent=1, ensure_ascii=False) + "\n"`, which matches the existing formatting exactly.
 - There is no test suite. To check a change, run the code cells in a copy of the project (including `code/`) outside this folder, so the files in `output/` are not overwritten.
+
+## Web Studio (`main.html` & `website/`)
+
+- **JS-first workflow (important):** Make web app changes to the **client-side JS version only** (`main.html`, `website/app.js`, `website/composer_js.js`, `website/catalog_data.js`, `website/spessa_player.js`, `website/i18n.js`, `website/style.css`).
+- **Python backend sync caveat:** The optional Python server (`website/server.py`, `website/carnatic_improv.py`, and `code/*.py`) is **not** automatically kept in sync with JS-only changes. If we later decide to use or rely on the Python server mode, any changes made to the JS version will need to be replicated into the Python version.
+- **Serving locally / over SSH:** Because `spessa_player.js` uses Web Audio `AudioWorklet` (which requires a secure context like `http://localhost`, not `file://` or a plain LAN IP), serve the repo root over HTTP (e.g. `python3 -m http.server 8081 --bind 127.0.0.1` for JS-only, or `python3 website/server.py --port 8081` for Python backend) and forward that port over SSH if accessing from another machine.
