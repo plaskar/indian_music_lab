@@ -1,6 +1,7 @@
 # Generated audio and scores (regenerate them by running the notebook).
 # To commit one on purpose: git add -f path/to/file
 /output/
+/feedback-dev/
 *.wav
 *.mp3
 *.ogg
