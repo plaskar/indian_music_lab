@@ -483,12 +483,6 @@ html, body {
   color: var(--text-muted);
 }
 
-.mini-audio {
-  width: 100%;
-  height: 34px;
-  margin-top: 10px;
-}
-
 /* Controls */
 .controls-grid {
   display: grid;
@@ -602,10 +596,6 @@ html, body {
   flex-direction: column;
   gap: 10px;
   margin-bottom: 14px;
-}
-
-.player-bar audio {
-  width: 100%;
 }
 
 .stats-row {
@@ -797,40 +787,9 @@ html, body {
   color: var(--teal);
 }
 
-/* Engine Switcher & SpessaSynth Player Bar */
+/* SpessaSynth Player Bar */
 .controls-head-wrap {
   flex-wrap: wrap;
-}
-
-.engine-switch {
-  display: inline-flex;
-  gap: 5px;
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 3px;
-}
-
-.engine-btn {
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text-muted);
-  border-radius: 6px;
-  padding: 5px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.14s ease;
-}
-
-.engine-btn:hover {
-  color: var(--text);
-}
-
-.engine-btn.active {
-  background: var(--accent-dim);
-  border-color: rgba(232, 164, 69, 0.45);
-  color: var(--accent-strong);
 }
 
 .spessa-bar {

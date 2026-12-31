@@ -19,6 +19,9 @@
 *.mscz
 *.mscx
 
+# Local notebooks (not version-controlled)
+*.ipynb
+
 # Python / Jupyter / editors
 __pycache__/
 *.pyc

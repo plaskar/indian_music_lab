@@ -2,8 +2,6 @@
 
 const state = {
   lang: (typeof localStorage !== "undefined" && localStorage.getItem("iml_lang")) || "en",
-  engine: (typeof localStorage !== "undefined" && localStorage.getItem("iml_engine")) || "client",
-  pythonAvailable: false,
   catalog: null,
   tradition: "hindustani",
   selectedRaga: { hindustani: "yaman", carnatic: "kalyani" },
@@ -12,7 +10,6 @@ const state = {
   tabText: "",
   lastData: null,
   lastMeta: null,
-  lastCache: null,
   activeNoteIdx: -1,
   clientBlobUrls: [],
   spessa: null,
@@ -82,9 +79,7 @@ function applyLanguage(lang) {
     $("btn-preview-tala").textContent = t("previewTala");
   }
 
-  if (state.lastCache) {
-    updateServerStatus(state.lastCache);
-  }
+  $("server-status").textContent = t("clientReady");
   if (state.catalog) {
     renderSidebar();
     renderSelectionDetails();
@@ -102,53 +97,19 @@ function applyLanguage(lang) {
   }
 }
 
-async function init() {
+function init() {
   initSpessaPlayer();
   bindUI();
   applyLanguage(state.lang);
 
-  // Immediately bootstrap from bundled JS catalog so static hosting (GitHub Pages) works instantly
+  // Bootstrap directly from bundled JS catalog (100% client-side, zero server required)
   if (window.IML_CATALOG) {
     state.catalog = window.IML_CATALOG;
     renderSidebar();
     renderSelectionDetails();
   }
-
-  // Probe optional local Python server in background
-  try {
-    const [catRes, healthRes] = await Promise.all([
-      fetch("/api/catalog"),
-      fetch("/api/health"),
-    ]);
-    if (catRes.ok && healthRes.ok) {
-      state.catalog = await catRes.json();
-      const health = await healthRes.json();
-      state.pythonAvailable = true;
-      state.lastCache = health.cache;
-      $("server-dot").classList.add("ok");
-      updateServerStatus(health.cache);
-      renderSidebar();
-      renderSelectionDetails();
-    } else {
-      throw new Error("Non-OK backend status");
-    }
-  } catch {
-    state.pythonAvailable = false;
-    if (state.engine === "python") {
-      state.engine = "client";
-    }
-    $("server-dot").classList.add("ok");
-    $("server-status").textContent = t("clientReady");
-    const pyBtn = document.querySelector('.engine-btn[data-engine="python"]');
-    if (pyBtn) {
-      pyBtn.title = "Start python3 website/server.py locally to enable Python backend";
-    }
-    // Hide Python-only tala preview button if no server is running
-    const previewBtn = $("btn-preview-tala");
-    if (previewBtn) previewBtn.classList.add("hidden");
-  }
-
-  applyEngine(state.engine);
+  $("server-dot").classList.add("ok");
+  $("server-status").textContent = t("clientReady");
 }
 
 function initSpessaPlayer() {
@@ -193,36 +154,10 @@ function fmtTime(sec) {
   return `${m}:${String(r).padStart(2, "0")}`;
 }
 
-function applyEngine(engine) {
-  if (engine === "python" && !state.pythonAvailable) {
-    showError("Python server is not running. Start it with: python3 website/server.py (using Browser JS mode instead).");
-    engine = "client";
-  }
-  state.engine = engine;
-  try { localStorage.setItem("iml_engine", engine); } catch {}
-  document.querySelectorAll(".engine-btn").forEach((b) => {
-    const active = b.dataset.engine === engine;
-    b.classList.toggle("active", active);
-    b.setAttribute("aria-pressed", String(active));
-  });
-  const sub = $("engine-subtitle");
-  if (sub) {
-    sub.textContent = engine === "python" ? t("controlsSubPython") : t("controlsSub");
-  }
-}
-
 function bindUI() {
   // Language switcher (EN / HI / BN)
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.addEventListener("click", () => applyLanguage(btn.dataset.lang));
-  });
-
-  // Generation Engine switcher (Browser JS + SpessaSynth vs Python Server)
-  document.querySelectorAll(".engine-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      hideError();
-      applyEngine(btn.dataset.engine);
-    });
   });
 
   // SpessaSynth transport & SoundFont controls
@@ -249,7 +184,7 @@ function bindUI() {
     const wasPlaying = state.spessa.isPlaying;
     state.spessa.stop();
     await state.spessa.ensureSoundFont($("ctrl-soundfont").value, prog);
-    if (state.lastData && state.lastData.engine === "client-js") {
+    if (state.lastData) {
       await state.spessa.loadPiece(state.lastData, {
         program: prog,
         drone: $("ctrl-drone").checked,
@@ -265,7 +200,7 @@ function bindUI() {
     const wasPlaying = state.spessa.isPlaying;
     state.spessa.stop();
     await state.spessa.ensureSoundFont(preset, Number($("ctrl-instrument").value));
-    if (state.lastData && state.lastData.engine === "client-js") {
+    if (state.lastData) {
       await state.spessa.loadPiece(state.lastData, {
         program: Number($("ctrl-instrument").value),
         drone: $("ctrl-drone").checked,
@@ -291,9 +226,9 @@ function bindUI() {
     }
   });
 
-  // Client-side WAV export on click when in Browser mode
+  // Client-side WAV export on click
   $("dl-wav").addEventListener("click", async (e) => {
-    if (!state.lastData || state.lastData.engine !== "client-js") return;
+    if (!state.lastData) return;
     e.preventDefault();
     if (!state.spessa) return;
     const link = $("dl-wav");
@@ -402,11 +337,6 @@ function bindUI() {
     a.remove();
     URL.revokeObjectURL(url);
   });
-
-  // Audio playback highlight sync
-  const audio = $("improv-audio");
-  audio.addEventListener("timeupdate", syncPlayingNote);
-  audio.addEventListener("ended", () => highlightNote(-1));
 }
 
 function getActiveRaga() {
@@ -505,11 +435,6 @@ function renderSelectionDetails() {
   $("tala-pattern-label").textContent = isHind ? t("thekaLabel") : t("konnakolLabel");
   renderChips($("tala-pattern"), (tala.pattern || []).slice(0, 32), "bol-chip");
   $("tala-notes").textContent = tala.notes || "";
-
-  // Hide old tala preview when switching talas
-  const talaAudio = $("tala-audio");
-  talaAudio.pause();
-  talaAudio.classList.add("hidden");
 }
 
 function renderChips(container, items, cls) {
@@ -545,11 +470,9 @@ function refreshClientMidiDownload(data, program) {
 async function generatePiece() {
   const raga = getActiveRaga();
   const tala = getActiveTala();
-  const btn = $("btn-generate");
 
   hideError();
   if (state.spessa) state.spessa.stop();
-  $("improv-audio").pause();
 
   const rawSeed = $("ctrl-seed").value.trim();
   const payload = {
@@ -567,108 +490,38 @@ async function generatePiece() {
     chords: $("ctrl-chords").checked,
   };
 
-  // --- CLIENT-SIDE JS + SPESSASYNTH PATH ---
-  if (state.engine === "client") {
-    try {
-      clearClientBlobUrls();
-      const data = window.IMLComposer.generateImprovisation(payload, state.catalog);
-      state.events = data.events || [];
-      state.tabText = (data.guitar_tab && data.guitar_tab.text) || "";
-      state.lastData = data;
-      state.lastMeta = { raga: data.raga, tala: data.tala, seed: data.seed };
-      state.activeNoteIdx = -1;
-
-      $("ctrl-seed").value = String(data.seed);
-
-      // Show SpessaSynth transport bar; hide Python WAV <audio>
-      $("improv-audio").classList.add("hidden");
-      $("spessa-player-bar").classList.remove("hidden");
-
-      const prog = Number($("ctrl-instrument").value);
-      if (state.spessa) {
-        await state.spessa.loadPiece(data, {
-          program: prog,
-          drone: payload.drone,
-          tabla: payload.tabla,
-        });
-      }
-
-      // Wire instant client-side MIDI, MusicXML, and WAV downloads
-      refreshClientMidiDownload(data, prog);
-      const xmlStr = window.IMLComposer.writeMusicXmlString(data.events, {
-        bpm: data.bpm,
-        grouping: data.grouping,
-        title: `${data.raga_name} - improvisation in ${data.tala_name}`,
-      });
-      const xmlUrl = URL.createObjectURL(new Blob([xmlStr], { type: "application/vnd.recordare.musicxml+xml" }));
-      state.clientBlobUrls.push(xmlUrl);
-      $("dl-xml").href = xmlUrl;
-      $("dl-xml").download = `improv_${data.raga}_${data.tala}_seed${data.seed}.musicxml`;
-      $("dl-wav").href = "#export-wav";
-      $("download-links").classList.remove("hidden");
-
-      renderPieceStats(data);
-      renderLiveFlow($("view-flow"), state.events, "swar", data.sa);
-      renderLiveFlow($("view-notes"), state.events, "western", data.sa);
-      renderGuitarTab(data.guitar_tab);
-      $("view-grid").textContent = data.notation || "";
-
-      $("empty-state").classList.add("hidden");
-      $("loading-state").classList.add("hidden");
-      $("result-state").classList.remove("hidden");
-    } catch (err) {
-      showError(`Client generation failed: ${err.message}`);
-    }
-    return;
-  }
-
-  // --- PYTHON SERVER PATH (original backend) ---
-  btn.disabled = true;
-  $("empty-state").classList.add("hidden");
-  $("result-state").classList.add("hidden");
-  $("download-links").classList.add("hidden");
-  $("loading-state").classList.remove("hidden");
-  $("loading-text").textContent = t("loadingPiece", {
-    raga: ragaDisplayName(raga),
-    tala: talaDisplayName(tala),
-  });
-
   try {
-    const res = await fetch("/api/improvise", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Server error");
-
-    data.engine = "python";
+    clearClientBlobUrls();
+    const data = window.IMLComposer.generateImprovisation(payload, state.catalog);
     state.events = data.events || [];
     state.tabText = (data.guitar_tab && data.guitar_tab.text) || "";
     state.lastData = data;
     state.lastMeta = { raga: data.raga, tala: data.tala, seed: data.seed };
     state.activeNoteIdx = -1;
 
-    if (data.cache) {
-      state.lastCache = data.cache;
-      updateServerStatus(data.cache);
+    $("ctrl-seed").value = String(data.seed);
+
+    const prog = Number($("ctrl-instrument").value);
+    if (state.spessa) {
+      await state.spessa.loadPiece(data, {
+        program: prog,
+        drone: payload.drone,
+        tabla: payload.tabla,
+      });
     }
 
-    if (data.seed !== undefined) {
-      $("ctrl-seed").value = String(data.seed);
-    }
-
-    // Show Python WAV <audio>; hide SpessaSynth bar
-    $("spessa-player-bar").classList.add("hidden");
-    const audio = $("improv-audio");
-    audio.classList.remove("hidden");
-    audio.src = data.audio_url + `?t=${Date.now()}`;
-    audio.load();
-
-    $("dl-wav").href = data.wav_download_url;
-    $("dl-wav").removeAttribute("download");
-    $("dl-xml").href = data.musicxml_url;
-    $("dl-mid").href = data.midi_url;
+    // Wire instant client-side MIDI, MusicXML, and WAV downloads
+    refreshClientMidiDownload(data, prog);
+    const xmlStr = window.IMLComposer.writeMusicXmlString(data.events, {
+      bpm: data.bpm,
+      grouping: data.grouping,
+      title: `${data.raga_name} - improvisation in ${data.tala_name}`,
+    });
+    const xmlUrl = URL.createObjectURL(new Blob([xmlStr], { type: "application/vnd.recordare.musicxml+xml" }));
+    state.clientBlobUrls.push(xmlUrl);
+    $("dl-xml").href = xmlUrl;
+    $("dl-xml").download = `improv_${data.raga}_${data.tala}_seed${data.seed}.musicxml`;
+    $("dl-wav").href = "#export-wav";
     $("download-links").classList.remove("hidden");
 
     renderPieceStats(data);
@@ -677,14 +530,11 @@ async function generatePiece() {
     renderGuitarTab(data.guitar_tab);
     $("view-grid").textContent = data.notation || "";
 
+    $("empty-state").classList.add("hidden");
     $("loading-state").classList.add("hidden");
     $("result-state").classList.remove("hidden");
   } catch (err) {
-    $("loading-state").classList.add("hidden");
-    $("empty-state").classList.remove("hidden");
-    showError(err.message);
-  } finally {
-    btn.disabled = false;
+    showError(`Generation failed: ${err.message}`);
   }
 }
 
@@ -696,10 +546,7 @@ function renderPieceStats(data) {
     { label: t("statAccents", { val: data.accent_count }), cls: "" },
     { label: t("statBpm", { val: data.bpm }), cls: "" },
     { label: t("statSeed", { val: data.seed }), cls: "" },
-    {
-      label: data.engine === "client-js" ? "⚡ Browser JS" : (data.cached ? t("statCached") : t("statRendered")),
-      cls: (data.engine === "client-js" || data.cached) ? "cached" : "",
-    },
+    { label: "⚡ Browser JS", cls: "cached" },
   ];
   $("piece-stats").innerHTML = statItems
     .map((s) => `<span class="stat-chip ${s.cls}">${escapeHtml(s.label)}</span>`)
@@ -743,7 +590,6 @@ function renderLiveFlow(container, events, mode, saLabel) {
     }
   });
 
-  const audio = $("improv-audio");
   groups.forEach((g) => {
     const box = document.createElement("div");
     box.className = "section-group";
@@ -797,11 +643,8 @@ function renderLiveFlow(container, events, mode, saLabel) {
       }
 
       btn.addEventListener("click", () => {
-        if (state.lastData && state.lastData.engine === "client-js" && state.spessa) {
+        if (state.spessa) {
           state.spessa.seek(ev.start_sec);
-        } else {
-          audio.currentTime = ev.start_sec;
-          audio.play().catch(() => {});
         }
       });
       pills.appendChild(btn);
@@ -809,10 +652,6 @@ function renderLiveFlow(container, events, mode, saLabel) {
     box.appendChild(pills);
     container.appendChild(box);
   });
-}
-
-function syncPlayingNote() {
-  syncPlayingTime($("improv-audio").currentTime);
 }
 
 function syncPlayingTime(t) {
@@ -841,18 +680,6 @@ function renderGuitarTab(guitarTab) {
   pre.textContent = guitarTab.text;
 }
 
-function updateServerStatus(cacheStats) {
-  if (!state.pythonAvailable) {
-    $("server-status").textContent = t("clientReady");
-    return;
-  }
-  if (cacheStats) {
-    $("server-status").textContent = t("backendCache", cacheStats);
-  } else {
-    $("server-status").textContent = t("clientPlusPython");
-  }
-}
-
 function highlightNote(idx) {
   if (state.activeNoteIdx >= 0) {
     document
@@ -875,50 +702,22 @@ function highlightNote(idx) {
 async function previewTala() {
   const tala = getActiveTala();
   const btn = $("btn-preview-tala");
-  const audio = $("tala-audio");
   hideError();
 
-  // Client-side JS mode: play 2 cycles directly with our bundled acoustic tabla samples
-  if (state.engine === "client" && state.spessa) {
-    btn.disabled = true;
-    btn.textContent = "▶ Playing...";
-    try {
-      const bpm = Number($("ctrl-bpm").value) || tala.default_bpm || 90;
-      const saHz = window.IMLComposer.parseRootHz($("ctrl-sa").value || "D3");
-      const saMidi = Math.round(69 + 12 * Math.log2(saHz / 440.0));
-      const durSec = await state.spessa.previewTala(tala, state.tradition, bpm, saMidi);
-      setTimeout(() => {
-        btn.disabled = false;
-        btn.textContent = t("previewTala");
-      }, Math.min(18000, Math.max(800, Math.round(durSec * 1000))));
-    } catch (err) {
-      showError(err.message);
+  if (!state.spessa) return;
+  btn.disabled = true;
+  btn.textContent = "▶ Playing...";
+  try {
+    const bpm = Number($("ctrl-bpm").value) || tala.default_bpm || 90;
+    const saHz = window.IMLComposer.parseRootHz($("ctrl-sa").value || "D3");
+    const saMidi = Math.round(69 + 12 * Math.log2(saHz / 440.0));
+    const durSec = await state.spessa.previewTala(tala, state.tradition, bpm, saMidi);
+    setTimeout(() => {
       btn.disabled = false;
       btn.textContent = t("previewTala");
-    }
-    return;
-  }
-
-  btn.disabled = true;
-  btn.textContent = t("rendering");
-  try {
-    const res = await fetch("/api/preview-tala", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        tradition: state.tradition,
-        tala: tala.key,
-        bpm: Number($("ctrl-bpm").value),
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Tala preview failed");
-    audio.src = data.audio_url + `?t=${Date.now()}`;
-    audio.classList.remove("hidden");
-    audio.play().catch(() => {});
+    }, Math.min(18000, Math.max(800, Math.round(durSec * 1000))));
   } catch (err) {
     showError(err.message);
-  } finally {
     btn.disabled = false;
     btn.textContent = t("previewTala");
   }

@@ -54,8 +54,8 @@
       </div>
 
       <footer class="sidebar-footer">
-        <span class="status-dot" id="server-dot"></span>
-        <span id="server-status">Connecting to Python backend...</span>
+        <span class="status-dot ok" id="server-dot"></span>
+        <span id="server-status" data-i18n="clientReady">Client-side JS ready · Zero server required</span>
       </footer>
     </aside>
 
@@ -118,20 +118,15 @@
             <div id="tala-pattern" class="bol-strip"></div>
           </div>
           <p id="tala-notes" class="card-note"></p>
-          <audio id="tala-audio" class="mini-audio hidden" controls></audio>
         </article>
       </section>
 
-      <!-- Controls Panel (supports Client-Side JS + SpessaSynth OR Python Server) -->
+      <!-- Controls Panel (Client-Side JS + SpessaSynth) -->
       <section class="card controls-card">
         <div class="card-head controls-head-wrap">
           <div>
             <h3 data-i18n="controlsTitle">Improvisation Controls</h3>
             <span class="subtle-tag" id="engine-subtitle" data-i18n="controlsSub">Client-Side JS + SpessaSynth (SF2/SF3)</span>
-          </div>
-          <div class="engine-switch" role="group" aria-label="Generation Engine">
-            <button type="button" class="engine-btn active" data-engine="client" aria-pressed="true" data-i18n="engineClient">⚡ Browser (JS + SpessaSynth)</button>
-            <button type="button" class="engine-btn" data-engine="python" aria-pressed="false" data-i18n="enginePython">🐍 Python Server</button>
           </div>
         </div>
         <div class="controls-grid">
@@ -213,19 +208,16 @@
 
         <div id="empty-state" class="empty-state">
           <p id="empty-main">Select any <strong>Hindustani</strong> or <strong>Carnatic</strong> raga and tala from the sidebar, adjust your controls, and click <strong>Generate Improvisation</strong>.</p>
-          <p id="empty-sub" class="empty-sub">The Python backend composes the arohana/avarohana, pakad/sanchara theme, improvised tala cycles, and closing tihai/korvai, then synthesizes guitar + drone audio and MuseScore notation.</p>
+          <p id="empty-sub" class="empty-sub">Composes the arohana/avarohana, pakad/sanchara theme, improvised tala cycles with Shakti-inspired chords, and closing tihai/korvai right in your browser with SoundFont guitar, acoustic tabla, tanpura drone, and MuseScore notation.</p>
         </div>
 
         <div id="loading-state" class="loading-state hidden">
           <div class="spinner" aria-hidden="true"></div>
-          <p id="loading-text">Composing phrases &amp; synthesizing guitar strings on Python backend...</p>
+          <p id="loading-text">Composing phrases &amp; preparing browser synthesis...</p>
         </div>
 
         <div id="result-state" class="result-state hidden">
           <div class="player-bar">
-            <!-- Python Server HTML5 WAV Player -->
-            <audio id="improv-audio" class="hidden" controls></audio>
-
             <!-- Client-Side SpessaSynth SF2/SF3 Player -->
             <div id="spessa-player-bar" class="spessa-bar">
               <div class="spessa-transport">

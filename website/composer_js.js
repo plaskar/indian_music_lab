@@ -4,7 +4,7 @@
  * Faithful browser port of:
  *   - code/shakti_chords.py   (Western spelling, 30 Shakti voicings, 6-string chord solver)
  *   - code/improvised_raga.py (Hindustani melodic + Shakti chord improviser)
- *   - website/carnatic_improv.py (Carnatic raga/tala improviser)
+ *   - code/carnatic_improv.py (Carnatic raga/tala improviser)
  *   - code/guitar_tab.py      (Viterbi DP + chord 6-string ASCII tablature)
  *   - code/audio_to_musescore.py (Polyphonic MusicXML 4.0 + Standard MIDI .mid writers)
  *

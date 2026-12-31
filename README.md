@@ -12,19 +12,24 @@ A modular, hands-on Python toolkit for exploring **Hindustani & Carnatic Talas a
 | `code/carnatic_ragas.py` | 10 Carnatic Ragas (Mayamalavagowla, Kalyani, Shankarabharanam, Mohanam, Hamsadhwani, Kharaharapriya, Todi, Kambhoji, Charukesi, Abheri) with selectable `Sa` or Carnatic **Kattai** (`"1.5 kattai"`, `"2 kattai"`), 16-swarasthana ratios, and **Kampita, Jaru, Nokku, Sphurita & Odukkal** gamakas. |
 | `code/audio_to_musescore.py` | Transcribe recorded melodies (`--mode melody`), percussion (`--mode percussion`), or full polyphonic songs (`--mode polyphonic` via Spotify `basic-pitch`) into `.musicxml` and `.mid` files that open directly in **MuseScore**. Also includes `bols_to_musescore()` to turn any bol/konnakol pattern into readable sheet music! |
 | `code/improvised_raga.py` | Composes an improvised guitar piece in a Hindustani raga (default: Yaman): scale up and down, improvised tala cycles with accented rhythms, and a closing tihai. Writes `.wav`, `.musicxml` and `.mid` into `output/`. |
-| `indian_music_student_walkthrough.ipynb` | Interactive student walkthrough notebook importing all modules with runnable audio players and MuseScore export demos. |
+| `code/carnatic_improv.py` | Composes an improvised guitar piece in a Carnatic raga and tala with Shakti-inspired chords and closing korvai. |
+| `index.html`, `main.html`, `website/` | 100% client-side interactive Web Studio (no server required) with browser raga/tala improvisation, SpessaSynth SF3 guitar/sitar, acoustic tabla & tanpura, guitar tablature, and WAV/MIDI/MusicXML export. |
 
-## Quick Start (Ubuntu / Linux)
+## Quick Start — Web Studio (Client-Side)
+
+Serve the repo root over any static HTTP server (needed for Web Audio `AudioWorklet`):
 
 ```bash
-unzip indian_music_lab.zip -d indian_music_lab
-cd indian_music_lab
-pip install numpy scipy jupyter
+python3 -m http.server 8081 --bind 127.0.0.1
+# Open http://127.0.0.1:8081/
+```
 
-# Launch the interactive walkthrough notebook:
-jupyter notebook indian_music_student_walkthrough.ipynb
+## Quick Start — Python Toolkit (Ubuntu / Linux)
 
-# Or transcribe an audio recording from the terminal:
+```bash
+pip install numpy scipy
+
+# Transcribe an audio recording from the terminal:
 python3 code/audio_to_musescore.py my_guitar_riff.wav --mode melody --bpm 110 --time-sig 4/4
 python3 code/audio_to_musescore.py my_tabla_take.wav --mode percussion --bpm 136 --time-sig 7/8
 ```
@@ -46,8 +51,3 @@ sudo apt install ffmpeg
 pip install basic-pitch
 python3 code/audio_to_musescore.py favorite_song.mp3 --mode polyphonic
 ```
-
-## Quick Start (Google Colab)
-1. Upload `indian_music_student_walkthrough.ipynb` to [colab.research.google.com](https://colab.research.google.com).
-2. In the left **Files** sidebar of Colab, upload the five `.py` files from `code/` (`hindustani_talas.py`, `carnatic_talas.py`, `hindustani_ragas.py`, `carnatic_ragas.py`, `audio_to_musescore.py`).
-3. Run cells top-to-bottom — every audio example renders an inline Play bar!
