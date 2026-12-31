@@ -797,6 +797,118 @@ html, body {
   color: var(--teal);
 }
 
+/* Engine Switcher & SpessaSynth Player Bar */
+.controls-head-wrap {
+  flex-wrap: wrap;
+}
+
+.engine-switch {
+  display: inline-flex;
+  gap: 5px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 3px;
+}
+
+.engine-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.engine-btn:hover {
+  color: var(--text);
+}
+
+.engine-btn.active {
+  background: var(--accent-dim);
+  border-color: rgba(232, 164, 69, 0.45);
+  color: var(--accent-strong);
+}
+
+.spessa-bar {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.spessa-transport {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.spessa-seek {
+  flex: 1;
+  min-width: 140px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.spessa-time {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  min-width: 84px;
+  text-align: right;
+}
+
+.spessa-sound-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.spessa-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  flex: 1;
+  min-width: 190px;
+}
+
+.spessa-field select {
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.spessa-status {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--mono);
+}
+
+.spessa-status.status-ok {
+  color: var(--teal);
+}
+
+.spessa-status.status-loading {
+  color: var(--accent-strong);
+}
+
+.spessa-status.status-warn {
+  color: #f0b86e;
+}
+
 /* Responsive */
 @media (max-width: 900px) {
   .app-shell {

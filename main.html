@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Indian Music Lab — Raga &amp; Tala Improviser</title>
-  <link rel="stylesheet" href="/website/style.css" />
+  <link rel="stylesheet" href="website/style.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -122,16 +122,22 @@
         </article>
       </section>
 
-      <!-- Controls Panel (mirrors code/improvised_raga.py) -->
+      <!-- Controls Panel (supports Client-Side JS + SpessaSynth OR Python Server) -->
       <section class="card controls-card">
-        <div class="card-head">
-          <h3 data-i18n="controlsTitle">Improvisation Controls</h3>
-          <span class="subtle-tag" data-i18n="controlsSub">Karplus-Strong Guitar + Tanpura/Tambura</span>
+        <div class="card-head controls-head-wrap">
+          <div>
+            <h3 data-i18n="controlsTitle">Improvisation Controls</h3>
+            <span class="subtle-tag" id="engine-subtitle" data-i18n="controlsSub">Client-Side JS + SpessaSynth (SF2/SF3)</span>
+          </div>
+          <div class="engine-switch" role="group" aria-label="Generation Engine">
+            <button type="button" class="engine-btn active" data-engine="client" aria-pressed="true" data-i18n="engineClient">⚡ Browser (JS + SpessaSynth)</button>
+            <button type="button" class="engine-btn" data-engine="python" aria-pressed="false" data-i18n="enginePython">🐍 Python Server</button>
+          </div>
         </div>
         <div class="controls-grid">
           <label class="control">
             <span class="control-label"><span data-i18n="ctrlCycles">Cycles</span> <strong id="val-cycles">6</strong></span>
-            <input type="range" id="ctrl-cycles" min="2" max="14" step="1" value="6" />
+            <input type="range" id="ctrl-cycles" min="2" max="40" step="1" value="6" />
           </label>
 
           <label class="control">
@@ -212,7 +218,42 @@
 
         <div id="result-state" class="result-state hidden">
           <div class="player-bar">
-            <audio id="improv-audio" controls></audio>
+            <!-- Python Server HTML5 WAV Player -->
+            <audio id="improv-audio" class="hidden" controls></audio>
+
+            <!-- Client-Side SpessaSynth SF2/SF3 Player -->
+            <div id="spessa-player-bar" class="spessa-bar">
+              <div class="spessa-transport">
+                <button id="btn-spessa-play" class="btn-primary btn-sm" type="button">▶ Play</button>
+                <button id="btn-spessa-stop" class="btn-ghost btn-sm" type="button">⏹ Stop</button>
+                <input type="range" id="spessa-seek" class="spessa-seek" min="0" max="100" step="0.05" value="0" />
+                <span id="spessa-time" class="spessa-time">0:00 / 0:00</span>
+              </div>
+              <div class="spessa-sound-row">
+                <label class="spessa-field">
+                  <span data-i18n="lblInstrument">Instrument</span>
+                  <select id="ctrl-instrument">
+                    <option value="24" selected>Classical Nylon Guitar (GM 24)</option>
+                    <option value="25">Steel Acoustic Guitar (GM 25)</option>
+                    <option value="26">Jazz Guitar (GM 26)</option>
+                    <option value="104">Sitar (GM 104)</option>
+                  </select>
+                </label>
+                <label class="spessa-field">
+                  <span data-i18n="lblSoundfont">SoundFont (SF2/SF3)</span>
+                  <select id="ctrl-soundfont">
+                    <option value="musescore_split" selected>MuseScore General — Guitar (MIT, ~2 MB)</option>
+                    <option value="generaluser">GeneralUser GS (Full GM, ~30 MB)</option>
+                    <option value="musescore_full">MuseScore General Full (.sf3, ~35 MB)</option>
+                    <option value="builtin">Built-in Offline Guitar (0 MB)</option>
+                  </select>
+                </label>
+                <button id="btn-load-sf" class="btn-ghost btn-sm" type="button" data-i18n="btnLoadSf">📂 Local .sf2/.sf3</button>
+                <input type="file" id="input-local-sf" accept=".sf2,.sf3,.dls" class="hidden" />
+              </div>
+              <div id="spessa-status" class="spessa-status">SpessaSynth ready — press Play to load SoundFont</div>
+            </div>
+
             <div class="stats-row" id="piece-stats"></div>
           </div>
 
@@ -241,7 +282,10 @@
     </main>
   </div>
 
-  <script src="/website/i18n.js"></script>
-  <script src="/website/app.js"></script>
+  <script src="website/catalog_data.js"></script>
+  <script src="website/composer_js.js"></script>
+  <script src="website/spessa_player.js"></script>
+  <script src="website/i18n.js"></script>
+  <script src="website/app.js"></script>
 </body>
 </html>

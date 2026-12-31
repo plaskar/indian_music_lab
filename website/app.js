@@ -2,6 +2,8 @@
 
 const state = {
   lang: (typeof localStorage !== "undefined" && localStorage.getItem("iml_lang")) || "en",
+  engine: (typeof localStorage !== "undefined" && localStorage.getItem("iml_engine")) || "client",
+  pythonAvailable: false,
   catalog: null,
   tradition: "hindustani",
   selectedRaga: { hindustani: "yaman", carnatic: "kalyani" },
@@ -12,6 +14,8 @@ const state = {
   lastMeta: null,
   lastCache: null,
   activeNoteIdx: -1,
+  clientBlobUrls: [],
+  spessa: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -99,28 +103,111 @@ function applyLanguage(lang) {
 }
 
 async function init() {
+  initSpessaPlayer();
   bindUI();
   applyLanguage(state.lang);
+
+  // Immediately bootstrap from bundled JS catalog so static hosting (GitHub Pages) works instantly
+  if (window.IML_CATALOG) {
+    state.catalog = window.IML_CATALOG;
+    renderSidebar();
+    renderSelectionDetails();
+  }
+
+  // Probe optional local Python server in background
   try {
     const [catRes, healthRes] = await Promise.all([
       fetch("/api/catalog"),
       fetch("/api/health"),
     ]);
-    if (!catRes.ok) throw new Error("Failed to load catalog");
-    state.catalog = await catRes.json();
-
-    if (healthRes.ok) {
+    if (catRes.ok && healthRes.ok) {
+      state.catalog = await catRes.json();
       const health = await healthRes.json();
-      $("server-dot").classList.add("ok");
+      state.pythonAvailable = true;
       state.lastCache = health.cache;
+      $("server-dot").classList.add("ok");
       updateServerStatus(health.cache);
+      renderSidebar();
+      renderSelectionDetails();
+    } else {
+      throw new Error("Non-OK backend status");
     }
-    renderSidebar();
-    renderSelectionDetails();
-  } catch (err) {
-    $("server-dot").classList.add("err");
-    $("server-status").textContent = t("backendUnreachable");
-    showError(t("backendError"));
+  } catch {
+    state.pythonAvailable = false;
+    if (state.engine === "python") {
+      state.engine = "client";
+    }
+    $("server-dot").classList.add("ok");
+    $("server-status").textContent = t("clientReady");
+    const pyBtn = document.querySelector('.engine-btn[data-engine="python"]');
+    if (pyBtn) {
+      pyBtn.title = "Start python3 website/server.py locally to enable Python backend";
+    }
+    // Hide Python-only tala preview button if no server is running
+    const previewBtn = $("btn-preview-tala");
+    if (previewBtn) previewBtn.classList.add("hidden");
+  }
+
+  applyEngine(state.engine);
+}
+
+function initSpessaPlayer() {
+  if (!window.IMLSpessaPlayer) return;
+  state.spessa = new window.IMLSpessaPlayer.SpessaClientPlayer({
+    onStatus: (msg, kind) => {
+      const el = $("spessa-status");
+      if (!el) return;
+      el.textContent = msg;
+      el.className = "spessa-status" + (kind ? ` status-${kind}` : "");
+    },
+    onTimeUpdate: (cur, dur, playing) => {
+      const seek = $("spessa-seek");
+      const timeEl = $("spessa-time");
+      const playBtn = $("btn-spessa-play");
+      if (seek && dur > 0) {
+        seek.max = String(dur);
+        seek.value = String(cur);
+      }
+      if (timeEl) {
+        timeEl.textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
+      }
+      if (playBtn) {
+        playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
+      }
+      if (playing) {
+        syncPlayingTime(cur);
+      }
+    },
+    onEnded: () => {
+      const playBtn = $("btn-spessa-play");
+      if (playBtn) playBtn.textContent = "▶ Play";
+      highlightNote(-1);
+    },
+  });
+}
+
+function fmtTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, "0")}`;
+}
+
+function applyEngine(engine) {
+  if (engine === "python" && !state.pythonAvailable) {
+    showError("Python server is not running. Start it with: python3 website/server.py (using Browser JS mode instead).");
+    engine = "client";
+  }
+  state.engine = engine;
+  try { localStorage.setItem("iml_engine", engine); } catch {}
+  document.querySelectorAll(".engine-btn").forEach((b) => {
+    const active = b.dataset.engine === engine;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-pressed", String(active));
+  });
+  const sub = $("engine-subtitle");
+  if (sub) {
+    sub.textContent = engine === "python" ? t("controlsSubPython") : t("controlsSub");
   }
 }
 
@@ -128,6 +215,96 @@ function bindUI() {
   // Language switcher (EN / HI / BN)
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.addEventListener("click", () => applyLanguage(btn.dataset.lang));
+  });
+
+  // Generation Engine switcher (Browser JS + SpessaSynth vs Python Server)
+  document.querySelectorAll(".engine-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      hideError();
+      applyEngine(btn.dataset.engine);
+    });
+  });
+
+  // SpessaSynth transport & SoundFont controls
+  $("btn-spessa-play").addEventListener("click", async () => {
+    if (!state.spessa || !state.lastData) return;
+    if (state.spessa.isPlaying) {
+      state.spessa.pause();
+    } else {
+      await state.spessa.play();
+    }
+  });
+  $("btn-spessa-stop").addEventListener("click", () => {
+    if (state.spessa) state.spessa.stop();
+    highlightNote(-1);
+  });
+  $("spessa-seek").addEventListener("input", (e) => {
+    if (state.spessa && state.lastData) {
+      state.spessa.seek(Number(e.target.value));
+    }
+  });
+  $("ctrl-instrument").addEventListener("change", async (e) => {
+    if (!state.spessa) return;
+    const prog = Number(e.target.value);
+    const wasPlaying = state.spessa.isPlaying;
+    state.spessa.stop();
+    await state.spessa.ensureSoundFont($("ctrl-soundfont").value, prog);
+    if (state.lastData && state.lastData.engine === "client-js") {
+      await state.spessa.loadPiece(state.lastData, { program: prog, drone: $("ctrl-drone").checked });
+      refreshClientMidiDownload(state.lastData, prog);
+      if (wasPlaying) await state.spessa.play();
+    }
+  });
+  $("ctrl-soundfont").addEventListener("change", async (e) => {
+    if (!state.spessa) return;
+    const preset = e.target.value;
+    const wasPlaying = state.spessa.isPlaying;
+    state.spessa.stop();
+    await state.spessa.ensureSoundFont(preset, Number($("ctrl-instrument").value));
+    if (state.lastData && state.lastData.engine === "client-js") {
+      await state.spessa.loadPiece(state.lastData, {
+        program: Number($("ctrl-instrument").value),
+        drone: $("ctrl-drone").checked,
+      });
+      if (wasPlaying) await state.spessa.play();
+    }
+  });
+  $("btn-load-sf").addEventListener("click", () => $("input-local-sf").click());
+  $("input-local-sf").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file || !state.spessa) return;
+    try {
+      await state.spessa.loadLocalSoundFont(file);
+    } catch (err) {
+      showError(`Failed to load SoundFont: ${err.message}`);
+    }
+  });
+
+  // Client-side WAV export on click when in Browser mode
+  $("dl-wav").addEventListener("click", async (e) => {
+    if (!state.lastData || state.lastData.engine !== "client-js") return;
+    e.preventDefault();
+    if (!state.spessa) return;
+    const link = $("dl-wav");
+    const origText = link.textContent;
+    link.textContent = "⏳ Rendering WAV...";
+    try {
+      const blob = await state.spessa.exportWavBlob();
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const m = state.lastMeta || { raga: "raga", tala: "tala", seed: "0" };
+      a.href = url;
+      a.download = `improv_${m.raga}_${m.tala}_seed${m.seed}.wav`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      showError(`WAV export failed: ${err.message}`);
+    } finally {
+      link.textContent = origText;
+    }
   });
 
   // Tradition tabs
@@ -331,21 +508,34 @@ function renderChips(container, items, cls) {
   });
 }
 
+function clearClientBlobUrls() {
+  for (const u of state.clientBlobUrls) {
+    try { URL.revokeObjectURL(u); } catch {}
+  }
+  state.clientBlobUrls = [];
+}
+
+function refreshClientMidiDownload(data, program) {
+  const midiBytes = window.IMLComposer.writeMidiBytes(data.events, {
+    bpm: data.bpm,
+    program,
+    playbackStrum: false,
+  });
+  const midBlob = new Blob([midiBytes], { type: "audio/midi" });
+  const midUrl = URL.createObjectURL(midBlob);
+  state.clientBlobUrls.push(midUrl);
+  $("dl-mid").href = midUrl;
+  $("dl-mid").download = `improv_${data.raga}_${data.tala}_seed${data.seed}.mid`;
+}
+
 async function generatePiece() {
   const raga = getActiveRaga();
   const tala = getActiveTala();
   const btn = $("btn-generate");
 
   hideError();
-  btn.disabled = true;
-  $("empty-state").classList.add("hidden");
-  $("result-state").classList.add("hidden");
-  $("download-links").classList.add("hidden");
-  $("loading-state").classList.remove("hidden");
-  $("loading-text").textContent = t("loadingPiece", {
-    raga: ragaDisplayName(raga),
-    tala: talaDisplayName(tala),
-  });
+  if (state.spessa) state.spessa.stop();
+  $("improv-audio").pause();
 
   const rawSeed = $("ctrl-seed").value.trim();
   const payload = {
@@ -362,6 +552,68 @@ async function generatePiece() {
     chords: $("ctrl-chords").checked,
   };
 
+  // --- CLIENT-SIDE JS + SPESSASYNTH PATH ---
+  if (state.engine === "client") {
+    try {
+      clearClientBlobUrls();
+      const data = window.IMLComposer.generateImprovisation(payload, state.catalog);
+      state.events = data.events || [];
+      state.tabText = (data.guitar_tab && data.guitar_tab.text) || "";
+      state.lastData = data;
+      state.lastMeta = { raga: data.raga, tala: data.tala, seed: data.seed };
+      state.activeNoteIdx = -1;
+
+      $("ctrl-seed").value = String(data.seed);
+
+      // Show SpessaSynth transport bar; hide Python WAV <audio>
+      $("improv-audio").classList.add("hidden");
+      $("spessa-player-bar").classList.remove("hidden");
+
+      const prog = Number($("ctrl-instrument").value);
+      if (state.spessa) {
+        await state.spessa.loadPiece(data, { program: prog, drone: payload.drone });
+      }
+
+      // Wire instant client-side MIDI, MusicXML, and WAV downloads
+      refreshClientMidiDownload(data, prog);
+      const xmlStr = window.IMLComposer.writeMusicXmlString(data.events, {
+        bpm: data.bpm,
+        grouping: data.grouping,
+        title: `${data.raga_name} - improvisation in ${data.tala_name}`,
+      });
+      const xmlUrl = URL.createObjectURL(new Blob([xmlStr], { type: "application/vnd.recordare.musicxml+xml" }));
+      state.clientBlobUrls.push(xmlUrl);
+      $("dl-xml").href = xmlUrl;
+      $("dl-xml").download = `improv_${data.raga}_${data.tala}_seed${data.seed}.musicxml`;
+      $("dl-wav").href = "#export-wav";
+      $("download-links").classList.remove("hidden");
+
+      renderPieceStats(data);
+      renderLiveFlow($("view-flow"), state.events, "swar", data.sa);
+      renderLiveFlow($("view-notes"), state.events, "western", data.sa);
+      renderGuitarTab(data.guitar_tab);
+      $("view-grid").textContent = data.notation || "";
+
+      $("empty-state").classList.add("hidden");
+      $("loading-state").classList.add("hidden");
+      $("result-state").classList.remove("hidden");
+    } catch (err) {
+      showError(`Client generation failed: ${err.message}`);
+    }
+    return;
+  }
+
+  // --- PYTHON SERVER PATH (original backend) ---
+  btn.disabled = true;
+  $("empty-state").classList.add("hidden");
+  $("result-state").classList.add("hidden");
+  $("download-links").classList.add("hidden");
+  $("loading-state").classList.remove("hidden");
+  $("loading-text").textContent = t("loadingPiece", {
+    raga: ragaDisplayName(raga),
+    tala: talaDisplayName(tala),
+  });
+
   try {
     const res = await fetch("/api/improvise", {
       method: "POST",
@@ -371,6 +623,7 @@ async function generatePiece() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Server error");
 
+    data.engine = "python";
     state.events = data.events || [];
     state.tabText = (data.guitar_tab && data.guitar_tab.text) || "";
     state.lastData = data;
@@ -382,25 +635,24 @@ async function generatePiece() {
       updateServerStatus(data.cache);
     }
 
-    // Update seed box if random was used
     if (data.seed !== undefined) {
       $("ctrl-seed").value = String(data.seed);
     }
 
-    // Audio & downloads
+    // Show Python WAV <audio>; hide SpessaSynth bar
+    $("spessa-player-bar").classList.add("hidden");
     const audio = $("improv-audio");
+    audio.classList.remove("hidden");
     audio.src = data.audio_url + `?t=${Date.now()}`;
     audio.load();
 
     $("dl-wav").href = data.wav_download_url;
+    $("dl-wav").removeAttribute("download");
     $("dl-xml").href = data.musicxml_url;
     $("dl-mid").href = data.midi_url;
     $("download-links").classList.remove("hidden");
 
-    // Stats
     renderPieceStats(data);
-
-    // Render Live Swar Flow, Live Note Flow (Western), Guitar Tablature, and Text Grid
     renderLiveFlow($("view-flow"), state.events, "swar", data.sa);
     renderLiveFlow($("view-notes"), state.events, "western", data.sa);
     renderGuitarTab(data.guitar_tab);
@@ -425,7 +677,10 @@ function renderPieceStats(data) {
     { label: t("statAccents", { val: data.accent_count }), cls: "" },
     { label: t("statBpm", { val: data.bpm }), cls: "" },
     { label: t("statSeed", { val: data.seed }), cls: "" },
-    { label: data.cached ? t("statCached") : t("statRendered"), cls: data.cached ? "cached" : "" },
+    {
+      label: data.engine === "client-js" ? "⚡ Browser JS" : (data.cached ? t("statCached") : t("statRendered")),
+      cls: (data.engine === "client-js" || data.cached) ? "cached" : "",
+    },
   ];
   $("piece-stats").innerHTML = statItems
     .map((s) => `<span class="stat-chip ${s.cls}">${escapeHtml(s.label)}</span>`)
@@ -523,8 +778,12 @@ function renderLiveFlow(container, events, mode, saLabel) {
       }
 
       btn.addEventListener("click", () => {
-        audio.currentTime = ev.start_sec;
-        audio.play().catch(() => {});
+        if (state.lastData && state.lastData.engine === "client-js" && state.spessa) {
+          state.spessa.seek(ev.start_sec);
+        } else {
+          audio.currentTime = ev.start_sec;
+          audio.play().catch(() => {});
+        }
       });
       pills.appendChild(btn);
     });
@@ -534,7 +793,10 @@ function renderLiveFlow(container, events, mode, saLabel) {
 }
 
 function syncPlayingNote() {
-  const t = $("improv-audio").currentTime;
+  syncPlayingTime($("improv-audio").currentTime);
+}
+
+function syncPlayingTime(t) {
   const evs = state.events;
   if (!evs.length) return;
 
@@ -561,10 +823,14 @@ function renderGuitarTab(guitarTab) {
 }
 
 function updateServerStatus(cacheStats) {
+  if (!state.pythonAvailable) {
+    $("server-status").textContent = t("clientReady");
+    return;
+  }
   if (cacheStats) {
     $("server-status").textContent = t("backendCache", cacheStats);
   } else {
-    $("server-status").textContent = t("backendReady");
+    $("server-status").textContent = t("clientPlusPython");
   }
 }
 

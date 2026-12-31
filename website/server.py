@@ -352,7 +352,7 @@ class MusicLabHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
 
-        if path in ("/", "/main.html"):
+        if path in ("/", "/main.html", "/index.html"):
             self._send_file(os.path.join(PROJECT_ROOT, "main.html"))
             return
 
