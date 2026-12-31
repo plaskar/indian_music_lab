@@ -108,8 +108,32 @@ function init() {
     renderSidebar();
     renderSelectionDetails();
   }
+  syncVolumeControls();
   $("server-dot").classList.add("ok");
   $("server-status").textContent = t("clientReady");
+}
+
+function syncVolumeControls() {
+  let dronePct = Number($("ctrl-drone-vol").value);
+  let tablaPct = Number($("ctrl-tabla-vol").value);
+  try {
+    const savedD = localStorage.getItem("iml_drone_vol");
+    const savedT = localStorage.getItem("iml_tabla_vol");
+    if (savedD !== null && !Number.isNaN(Number(savedD))) dronePct = Math.max(0, Math.min(100, Number(savedD)));
+    if (savedT !== null && !Number.isNaN(Number(savedT))) tablaPct = Math.max(0, Math.min(100, Number(savedT)));
+  } catch {}
+  $("ctrl-drone-vol").value = String(dronePct);
+  $("val-drone-vol").textContent = `${dronePct}%`;
+  $("ctrl-drone-vol").disabled = !$("ctrl-drone").checked;
+
+  $("ctrl-tabla-vol").value = String(tablaPct);
+  $("val-tabla-vol").textContent = `${tablaPct}%`;
+  $("ctrl-tabla-vol").disabled = !$("ctrl-tabla").checked;
+
+  if (state.spessa) {
+    state.spessa.setDroneVolume(dronePct / 100);
+    state.spessa.setTablaVolume(tablaPct / 100);
+  }
 }
 
 function initSpessaPlayer() {
@@ -210,10 +234,24 @@ function bindUI() {
     }
   });
   $("ctrl-drone").addEventListener("change", (e) => {
+    $("ctrl-drone-vol").disabled = !e.target.checked;
     if (state.spessa) state.spessa.setDroneEnabled(e.target.checked);
   });
+  $("ctrl-drone-vol").addEventListener("input", (e) => {
+    const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+    $("val-drone-vol").textContent = `${pct}%`;
+    try { localStorage.setItem("iml_drone_vol", String(pct)); } catch {}
+    if (state.spessa) state.spessa.setDroneVolume(pct / 100);
+  });
   $("ctrl-tabla").addEventListener("change", (e) => {
+    $("ctrl-tabla-vol").disabled = !e.target.checked;
     if (state.spessa) state.spessa.setTablaEnabled(e.target.checked);
+  });
+  $("ctrl-tabla-vol").addEventListener("input", (e) => {
+    const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+    $("val-tabla-vol").textContent = `${pct}%`;
+    try { localStorage.setItem("iml_tabla_vol", String(pct)); } catch {}
+    if (state.spessa) state.spessa.setTablaVolume(pct / 100);
   });
   $("btn-load-sf").addEventListener("click", () => $("input-local-sf").click());
   $("input-local-sf").addEventListener("change", async (e) => {

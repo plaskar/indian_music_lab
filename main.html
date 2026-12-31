@@ -176,15 +176,23 @@
             </div>
           </div>
 
-          <label class="control control-toggle">
-            <input type="checkbox" id="ctrl-drone" checked />
-            <span data-i18n="ctrlDrone">Include Tanpura / Tambura Drone</span>
-          </label>
+          <div class="control control-toggle-vol">
+            <label class="toggle-vol-head">
+              <input type="checkbox" id="ctrl-drone" checked />
+              <span data-i18n="ctrlDrone">Include Tanpura / Tambura Drone</span>
+              <strong id="val-drone-vol" class="vol-readout">75%</strong>
+            </label>
+            <input type="range" id="ctrl-drone-vol" class="vol-slider" min="0" max="100" step="1" value="75" aria-label="Drone volume" />
+          </div>
 
-          <label class="control control-toggle">
-            <input type="checkbox" id="ctrl-tabla" checked />
-            <span data-i18n="ctrlTabla">Include Tabla / Percussion</span>
-          </label>
+          <div class="control control-toggle-vol">
+            <label class="toggle-vol-head">
+              <input type="checkbox" id="ctrl-tabla" checked />
+              <span data-i18n="ctrlTabla">Include Tabla / Percussion</span>
+              <strong id="val-tabla-vol" class="vol-readout">60%</strong>
+            </label>
+            <input type="range" id="ctrl-tabla-vol" class="vol-slider" min="0" max="100" step="1" value="60" aria-label="Tabla volume" />
+          </div>
 
           <label class="control control-toggle">
             <input type="checkbox" id="ctrl-chords" checked />

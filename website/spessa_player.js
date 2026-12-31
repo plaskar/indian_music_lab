@@ -198,6 +198,8 @@
       this.running = false;
       this.saHz = 146.83;
       this.hasPa = true;
+      this.volume = 0.75; // 0..1 user slider (0.75 -> ~0.26 FLAC / 0.135 synth)
+      this.usingLiveFlac = false;
 
       this.rawBytes = null;
       this.rawPromise = null;
@@ -208,6 +210,20 @@
       this.synthTimer = null;
       this.synthStep = 0;
       this.startReqId = 0;
+    }
+
+    _targetGain(isFlac = this.usingLiveFlac) {
+      const base = isFlac ? 0.35 : 0.18;
+      return base * this.volume;
+    }
+
+    setVolume(vol) {
+      this.volume = Math.max(0, Math.min(1, Number(vol) || 0));
+      if (this.running) {
+        const now = this.ctx.currentTime;
+        this.master.gain.cancelScheduledValues(now);
+        this.master.gain.setTargetAtTime(this._targetGain(), now, 0.04);
+      }
     }
 
     configure(saHz, hasPa) {
@@ -281,9 +297,10 @@
           src.connect(this.master);
 
           const now = this.ctx.currentTime;
+          this.usingLiveFlac = true;
           this.master.gain.cancelScheduledValues(now);
           this.master.gain.setValueAtTime(this.master.gain.value, now);
-          this.master.gain.linearRampToValueAtTime(0.28, now + 0.55);
+          this.master.gain.linearRampToValueAtTime(this._targetGain(true), now + 0.55);
 
           src.start(now);
           this.liveSource = src;
@@ -296,9 +313,10 @@
       this._stopNodes();
       this.synthStep = 0;
       const now = this.ctx.currentTime;
+      this.usingLiveFlac = false;
       this.master.gain.cancelScheduledValues(now);
       this.master.gain.setValueAtTime(this.master.gain.value, now);
-      this.master.gain.linearRampToValueAtTime(0.14, now + 0.55);
+      this.master.gain.linearRampToValueAtTime(this._targetGain(false), now + 0.55);
       this._pluckJawariSynth(this.ctx, this.master, now);
       this.synthTimer = setInterval(() => {
         if (this.running && this.ctx.state === "running") {
@@ -399,10 +417,11 @@
             src.loop = true;
             src.playbackRate.value = computeTanpuraPlaybackRate(this.saHz);
 
+            const flacGain = Math.max(0.0001, this._targetGain(true));
             master.gain.setValueAtTime(0.0001, 0);
-            master.gain.linearRampToValueAtTime(0.28, Math.min(0.5, dur * 0.1));
+            master.gain.linearRampToValueAtTime(flacGain, Math.min(0.5, dur * 0.1));
             const fadeStart = Math.max(0.5, dur - 1.2);
-            master.gain.setValueAtTime(0.28, fadeStart);
+            master.gain.setValueAtTime(flacGain, fadeStart);
             master.gain.linearRampToValueAtTime(0.0001, dur);
 
             src.connect(master);
@@ -416,9 +435,10 @@
       }
 
       // Pa-less raga or offline fallback
-      master.gain.setValueAtTime(0.14, 0);
+      const synthGain = Math.max(0.0001, this._targetGain(false));
+      master.gain.setValueAtTime(synthGain, 0);
       const fadeStart = Math.max(0.5, dur - 1.2);
-      master.gain.setValueAtTime(0.14, fadeStart);
+      master.gain.setValueAtTime(synthGain, fadeStart);
       master.gain.linearRampToValueAtTime(0.0001, dur);
       let step = 0;
       for (let t = 0; t < dur - 1.0; t += 1.05) {
@@ -436,8 +456,9 @@
   class SampledTablaEngine {
     constructor(audioCtx) {
       this.ctx = audioCtx;
+      this.volume = 0.60; // 0..1 user slider (0.60 -> balanced 0.33 gain)
       this.master = audioCtx.createGain();
-      this.master.gain.value = 0.48;
+      this.master.gain.value = this._targetGain();
       this.master.connect(audioCtx.destination);
 
       this.rawCache = new Map();     // sampleName -> ArrayBuffer
@@ -451,6 +472,17 @@
       this.nextIdx = 0;
       this.activeSources = new Set();
       this.getSongTime = () => 0;
+    }
+
+    _targetGain() {
+      return 0.55 * this.volume;
+    }
+
+    setVolume(vol) {
+      this.volume = Math.max(0, Math.min(1, Number(vol) || 0));
+      const now = this.ctx.currentTime;
+      this.master.gain.cancelScheduledValues(now);
+      this.master.gain.setTargetAtTime(this._targetGain(), now, 0.03);
     }
 
     configure(talaMeta, saMidi) {
@@ -598,7 +630,7 @@
       if (!decodedMap.size) return;
 
       const master = offlineCtx.createGain();
-      master.gain.value = 0.48;
+      master.gain.value = this._targetGain();
       master.connect(offlineCtx.destination);
       const dayanRate = computeDayanPlaybackRate(saMidi);
 
@@ -743,6 +775,8 @@
       this.program = 24; // GM 24 Classical Nylon Guitar
       this.includeDrone = true;
       this.includeTabla = true;
+      this.droneVolume = 0.75;
+      this.tablaVolume = 0.60;
       this.sfCache = new Map(); // cacheKey -> ArrayBuffer
       this.splitIndexCache = null;
       this.loadedSfKey = null;
@@ -767,7 +801,9 @@
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         this.ctx = new AudioCtx();
         this.drone = new TanpuraDrone(this.ctx);
+        this.drone.setVolume(this.droneVolume);
         this.tabla = new SampledTablaEngine(this.ctx);
+        this.tabla.setVolume(this.tablaVolume);
       }
       if (this.ctx.state === "suspended") {
         await this.ctx.resume();
@@ -802,6 +838,16 @@
       } else {
         this.tabla.stop();
       }
+    }
+
+    setDroneVolume(vol) {
+      this.droneVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+      if (this.drone) this.drone.setVolume(this.droneVolume);
+    }
+
+    setTablaVolume(vol) {
+      this.tablaVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+      if (this.tabla) this.tabla.setVolume(this.tablaVolume);
     }
 
     async previewTala(talaInfo, tradition, bpm, saMidi = 50) {

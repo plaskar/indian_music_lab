@@ -19,8 +19,11 @@
 *.mscz
 *.mscx
 
-# Local notebooks (not version-controlled)
+# Local notebooks, notes & agent instructions (not version-controlled)
 *.ipynb
+CLAUDE.md
+/notes/*
+!/notes/improvisation_logic.pdf
 
 # Python / Jupyter / editors
 __pycache__/
