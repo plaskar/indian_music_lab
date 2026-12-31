@@ -36,6 +36,7 @@ from scipy.signal import butter, fftconvolve, lfilter
 import audio_to_musescore as a2m
 import hindustani_ragas as hr
 import hindustani_talas as ht
+import shakti_chords as sc
 
 SR = 44100
 
@@ -288,10 +289,19 @@ def _tihai_plan(length):
     return phrase, (length - phrase) // 2
 
 
+def _nearest_scale_pitch(midi_val, sa_midi, ladder):
+    """Map a chord's top MIDI pitch to the nearest in-raga pitch inside [LOWEST, HIGHEST]."""
+    rel = int(midi_val) - int(sa_midi)
+    candidates = [p for p in ladder if LOWEST <= p <= HIGHEST]
+    if not candidates:
+        return 0
+    return min(candidates, key=lambda p: abs(p - rel))
+
+
 def generate_improvisation(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="teental",
-                           seed=42, density=0.5, adventure=0.5):
+                           seed=42, density=0.5, adventure=0.5, chords=True):
     """
-    Compose the piece and return it as a list of note events (no audio, no files).
+    Compose the piece and return it as a list of note and chord events (no audio, no files).
 
     Args:
         raga:      key in HINDUSTANI_RAGAS (the phrasing rules are designed for Yaman)
@@ -301,10 +311,11 @@ def generate_improvisation(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="
         tala:      key in HINDUSTANI_TALAS
         seed:      same seed = same piece (None = a new piece every time)
         density:   0 (few, long notes) to 1 (fast runs)
-        adventure: 0 (on the beat, close to home) to 1 (syncopated, wide register)
+        adventure: 0 (on the beat, close to home) to 1 (syncopated, wide register, more color chords)
+        chords:    if True, intersperse Shakti-inspired guitar chords between melodic lines
     Returns:
-        list of dicts: swar, freq, midi, step (16th-note position), steps (length), start_sec,
-        dur_sec, velocity, accent, label, section, and slide_from_hz (a meend) or None
+        list of dicts: type ('note'|'chord'), swar, note_name, freq, midi, step, steps,
+        start_sec, dur_sec, velocity, accent, label, section, slide_from_hz, and chord fields
     """
     raga_key, tala_key, sa_hz, sa_midi = _check_inputs(raga, cycles, bpm, sa, tala, seed, density, adventure)
     raga_info = hr.HINDUSTANI_RAGAS[raga_key]
@@ -318,18 +329,41 @@ def generate_improvisation(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="
     step_sec = 60.0 / bpm / STEPS
     events = []
 
+    raga_pcs = set(scale["names"].keys())
+    chord_palette = (
+        sc.build_raga_chord_palette(
+            raga_pcs, scale["vadi"], sa_midi, sa_hz, sa,
+            scale_names=scale["names"], tradition="hindustani",
+        )
+        if chords else None
+    )
+
     def add_note(step, steps, pitch, accent, energy, section):
         on_sam = step % cycle_steps == 0
         accent = bool(accent or on_sam)
         velocity = 58 + 16 * energy + (26 if accent else 0) + (8 if on_sam else 0) + rng.integers(-3, 4)
         swar = _swar_name(pitch, scale)
+        midi_val = sa_midi + pitch
         events.append({
-            "swar": swar, "freq": hr.swar_to_hz(swar, sa_hz, overrides=overrides),
-            "midi": sa_midi + pitch, "step": int(step), "steps": int(steps),
+            "type": "note",
+            "swar": swar,
+            "note_name": sc.midi_to_western_note(midi_val, sa_midi=sa_midi, sa_spec=sa),
+            "freq": hr.swar_to_hz(swar, sa_hz, overrides=overrides),
+            "midi": midi_val, "step": int(step), "steps": int(steps),
             "start_sec": step * step_sec, "dur_sec": steps * step_sec,
             "velocity": int(velocity), "accent": accent, "label": swar,
             "section": section, "slide_from_hz": None,
         })
+
+    def add_chord(step, steps, chord, accent, energy, section, strum="down"):
+        on_sam = step % cycle_steps == 0
+        accent = bool(accent or on_sam)
+        velocity = 64 + 14 * energy + (18 if accent else 0) + (6 if on_sam else 0) + rng.integers(-3, 4)
+        velocity = int(np.clip(velocity, 52, 118))
+        events.append(sc.make_chord_event(
+            chord, step=step, steps=max(1, int(steps)), step_sec=step_sec,
+            velocity=velocity, accent=accent, section=section, strum=strum,
+        ))
 
     def add_phrase(start, groups, notes, energy, section, rest=0):
         """
@@ -397,6 +431,9 @@ def generate_improvisation(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="
     climax = max(1, round(0.7 * (cycles - 1)))
     sam_note = None                                 # note on which the last cycle's end lands
     last_note, last_shape = 0, None
+    last_chord_key = None
+    chords_added = 0
+    last_block_was_chord = False
 
     for c in range(cycles):
         energy = 0.1 + 0.9 * c / climax if c <= climax else 1.0 - 0.6 * (c - climax) / (cycles - 1 - climax)
@@ -410,7 +447,7 @@ def generate_improvisation(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="
 
         n_free = len(blocks) - (tihai_blocks if is_final else 1)
         next_start = tihai_notes[0] if is_final else None if to_climax else refrain_notes[0]
-        motif_block = n_free - 1 if c == 0 else int(rng.integers(0, n_free))
+        motif_block = n_free - 1 if c == 0 else int(rng.integers(0, n_free)) if n_free > 0 else -1
 
         b = 0
         if c == 0:                                  # theme: the pakad
@@ -426,9 +463,28 @@ def generate_improvisation(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="
 
         for b in range(b, n_free):                  # development, one phrase per block
             length, rest = blocks[b], 0
-            if b == 0:                              # let the note on sam ring first
-                hold = 8 if length >= 16 and energy < 0.5 else 4
-                add_note(step, hold, sam_note, True, energy, section)
+            if b == 0:                              # let the note on sam ring first (or bloom as a Shakti chord)
+                hold = 8 if length >= 16 and energy < 0.5 else min(4, max(2, length // 2))
+                sam_as_chord = (
+                    chords and chord_palette is not None and sam_note is not None
+                    and (c == climax or chords_added == 0 or rng.random() < (0.48 + 0.16 * adventure))
+                )
+                if sam_as_chord:
+                    role = "tonic" if (c == climax or rng.random() < 0.72) else "color"
+                    ch = sc.pick_shakti_chord(
+                        chord_palette, rng, prefer_role=role,
+                        target_pc=sam_note % 12, allow_borrowed=(c != climax and adventure > 0.35),
+                        borrowed_prob=0.22 + 0.18 * adventure, avoid_key=last_chord_key,
+                    )
+                    if ch is not None:
+                        add_chord(step, hold, ch, True, energy, section,
+                                  strum="roll" if (hold >= 6 or c == climax) else "down")
+                        last_chord_key = ch["key"]
+                        chords_added += 1
+                    else:
+                        add_note(step, hold, sam_note, True, energy, section)
+                else:
+                    add_note(step, hold, sam_note, True, energy, section)
                 last_note, step, length = sam_note, step + hold, length - hold
             elif rng.random() < 0.35:               # start off the beat, after a breath
                 step, length = step + 2, length - 2
@@ -438,7 +494,97 @@ def generate_improvisation(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="
             following = next_start if b == n_free - 1 else None
             phrase_low = LOWEST if following is not None else low
 
-            if b == motif_block:                    # the motif, then its answer from another note
+            # Shakti-inspired chordal punctuation / call-and-response between melodic lines
+            can_chord_interlude = (
+                chords and chord_palette is not None
+                and b != motif_block and length >= 8
+                and not last_block_was_chord
+                and (c >= 1 or b >= 2)
+            )
+            interlude_prob = 0.28 + 0.22 * adventure
+            if c >= 2 and chords_added < 2:
+                interlude_prob = 0.70
+
+            if can_chord_interlude and rng.random() < interlude_prob:
+                borrowed_p = 0.34 + 0.36 * adventure
+                if length >= 12 and rng.random() < 0.58:
+                    # Style A: syncopated McLaughlin chord stab(s), then launch into a melodic answer
+                    chord_span = 6 if (length >= 14 and rng.random() < 0.5) else 4
+                    ch1 = sc.pick_shakti_chord(
+                        chord_palette, rng, prefer_role="color",
+                        target_pc=last_note % 12, allow_borrowed=True,
+                        borrowed_prob=borrowed_p, avoid_key=last_chord_key,
+                    )
+                    if ch1 is not None:
+                        if chord_span == 6 and rng.random() < 0.65:
+                            add_chord(step, 4, ch1, True, energy, section, strum="down")
+                            ch2 = sc.pick_shakti_chord(
+                                chord_palette, rng, prefer_role="tonic",
+                                target_pc=0, allow_borrowed=False, avoid_key=ch1["key"],
+                            ) or ch1
+                            add_chord(step + 4, 2, ch2, False, energy, section, strum="up")
+                            last_chord_key = ch2["key"]
+                            last_note = _nearest_scale_pitch(ch2["midis"][-1], sa_midi, scale["down"])
+                        else:
+                            add_chord(step, chord_span, ch1, True, energy, section, strum="down")
+                            last_chord_key = ch1["key"]
+                            last_note = _nearest_scale_pitch(ch1["midis"][-1], sa_midi, scale["down"])
+                        chords_added += 1
+                        step += chord_span
+                        length -= chord_span
+
+                    groups = _make_rhythm(length, rate, syncopation, rng)
+                    notes, last_shape = _choose_phrase(
+                        groups, scale, phrase_low, high, rng, last_note, following,
+                        energy=energy, avoid=(last_shape, last_note))
+                    if groups[-1][0] >= 4 and rng.random() < 0.55:
+                        rest = 2
+                    add_phrase(step, groups, notes, energy, section, rest)
+                    last_note, step = notes[-1], step + length
+                    last_block_was_chord = False
+                else:
+                    # Style B: 2-chord Shakti call-and-response (color/borrowed -> tonic/color resolution)
+                    ch1 = sc.pick_shakti_chord(
+                        chord_palette, rng, prefer_role="color",
+                        target_pc=last_note % 12, allow_borrowed=True,
+                        borrowed_prob=min(0.85, borrowed_p + 0.12), avoid_key=last_chord_key,
+                    )
+                    ch2 = sc.pick_shakti_chord(
+                        chord_palette, rng, prefer_role="tonic" if (ch1 and ch1["outside_raga"]) else "color",
+                        target_pc=(following % 12) if following is not None else 0,
+                        allow_borrowed=False, avoid_key=ch1["key"] if ch1 else last_chord_key,
+                    )
+                    if ch1 is not None and ch2 is not None:
+                        if length >= 12 and rng.random() < 0.5:
+                            # Syncopated Shakti 3-hit comping (e.g. 6 + 2 + rem or 4 + 2 + rem)
+                            d1 = 6 if length >= 14 else 4
+                            d2 = 2
+                            d3 = length - d1 - d2
+                            add_chord(step, d1, ch1, True, energy, section, strum="roll")
+                            add_chord(step + d1, d2, ch1, False, energy * 0.9, section, strum="up")
+                            add_chord(step + d1 + d2, max(2, d3 - (2 if d3 >= 6 else 0)),
+                                      ch2, True, energy, section, strum="down")
+                        else:
+                            d1 = length // 2
+                            d2 = length - d1
+                            add_chord(step, d1, ch1, True, energy, section, strum="roll" if d1 >= 6 else "down")
+                            add_chord(step + d1, max(2, d2 - (2 if d2 >= 6 else 0)),
+                                      ch2, True, energy, section, strum="down")
+                        last_chord_key = ch2["key"]
+                        chords_added += 2
+                        last_note = _nearest_scale_pitch(ch2["midis"][-1], sa_midi, scale["down"])
+                        step += length
+                        last_shape = None
+                        last_block_was_chord = True
+                    else:
+                        groups = _make_rhythm(length, rate, syncopation, rng)
+                        notes, last_shape = _choose_phrase(
+                            groups, scale, phrase_low, high, rng, last_note, following,
+                            energy=energy, avoid=(last_shape, last_note))
+                        add_phrase(step, groups, notes, energy, section, rest)
+                        last_note, step = notes[-1], step + length
+                        last_block_was_chord = False
+            elif b == motif_block and length >= 8:   # the motif, then its answer from another note
                 n_copies = length // 8
                 for k in range(n_copies):
                     groups = motif
@@ -458,11 +604,13 @@ def generate_improvisation(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="
                         near += 6 if landing == last_note else 0
                         near += 0.6 * abs(np.mean(notes) - (phrase_low + high) / 2.0)
                         options.append((near + rng.normal(0, 1.5), notes))
-                    notes = min(options)[1]
+                    notes = min(options)[1] if options else _choose_phrase(
+                        groups, scale, phrase_low, high, rng, last_note, following, energy=energy)[0]
                     add_phrase(step, groups, notes, energy, section)
                     last_note, step = notes[-1], step + 8
                 step += length - 8 * n_copies
                 last_shape = None
+                last_block_was_chord = False
             else:
                 groups = _make_rhythm(length, rate, syncopation, rng)
                 notes, last_shape = _choose_phrase(
@@ -472,6 +620,7 @@ def generate_improvisation(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="
                     rest = 2                        # breathe before the next phrase
                 add_phrase(step, groups, notes, energy, section, rest)
                 last_note, step = notes[-1], step + length
+                last_block_was_chord = False
 
         # --- The end of the cycle leads to the next sam ---
         if is_final:
@@ -490,13 +639,24 @@ def generate_improvisation(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="
         else:
             start = cycle_start + cycle_steps - refrain_steps
             if start - step > 4:                    # let the last note ring, one beat of silence
-                events[-1]["steps"] = start - 4 - events[-1]["step"]
+                events[-1]["steps"] = max(1, start - 4 - events[-1]["step"])
                 events[-1]["dur_sec"] = events[-1]["steps"] * step_sec
             add_phrase(start, refrain, refrain_notes[:-1], energy, section)
             sam_note = refrain_notes[-1]
 
-    # --- 4. The final Sa on sam ---
-    add_note(scale_steps + cycles * cycle_steps, 4 * STEPS, 0, True, 0.8, "final sam")
+    # --- 4. The final Sa on sam (lush rolled Shakti tonic chord when chords are enabled) ---
+    final_step = scale_steps + cycles * cycle_steps
+    final_chord = (
+        sc.pick_shakti_chord(
+            chord_palette, rng, prefer_role="tonic",
+            target_pc=0, allow_borrowed=False, avoid_key=None,
+        )
+        if (chords and chord_palette is not None) else None
+    )
+    if final_chord is not None:
+        add_chord(final_step, 4 * STEPS, final_chord, True, 0.85, "final sam", strum="roll")
+    else:
+        add_note(final_step, 4 * STEPS, 0, True, 0.8, "final sam")
     return events
 
 
@@ -511,7 +671,8 @@ def notes_to_text(events, tala="teental"):
     slots = ["_"] * (math.ceil(last / STEPS) * STEPS)
     for ev in events:
         slots[ev["step"]:ev["step"] + ev["steps"]] = ["-"] * ev["steps"]
-        slots[ev["step"]] = (">" if ev["accent"] else "") + ev["swar"]
+        tok = f"[{ev['chord_name']}]" if ev.get("type") == "chord" else ev["swar"]
+        slots[ev["step"]] = (">" if ev["accent"] else "") + tok
     sections = {ev["step"] // cycle_steps: ev["section"] for ev in reversed(events)}
     lines = []
     for c in range(math.ceil(len(slots) / cycle_steps)):
@@ -580,9 +741,34 @@ def render_guitar(events, sa=DEFAULT_SA, drone=True, has_pa=True, out_file="impr
     total = int((max(e["start_sec"] + e["dur_sec"] for e in events) + 2.0) * SR)
     mix = np.zeros(total)
     for ev in events:
-        note = pluck_string(ev["freq"], ev["dur_sec"], ev["velocity"], ev.get("slide_from_hz"), rng)
-        start = int(round(ev["start_sec"] * SR))
-        mix[start:start + len(note)] += note
+        chord_freqs = ev.get("chord_freqs")
+        if chord_freqs:
+            strum = ev.get("strum", "down")
+            ordered = list(reversed(chord_freqs)) if strum == "up" else list(chord_freqs)
+            spread_sec = {"roll": 0.028, "down": 0.014, "up": 0.011}.get(strum, 0.014)
+            gain = 0.72 / math.sqrt(len(ordered))
+            for k, f in enumerate(ordered):
+                # Warm bass, gentle inner strings, clear top melody voice
+                if k == len(ordered) - 1:
+                    vel_mult = 1.0
+                elif k == 0:
+                    vel_mult = 0.94
+                else:
+                    vel_mult = 0.86
+                string_vel = int(np.clip(ev["velocity"] * vel_mult, 36, 122))
+                offset_sec = k * spread_sec
+                dur = max(0.18, ev["dur_sec"] - offset_sec * 0.5)
+                note = pluck_string(f, dur, string_vel, None, rng) * gain
+                start = int(round((ev["start_sec"] + offset_sec) * SR))
+                end = min(total, start + len(note))
+                if end > start:
+                    mix[start:end] += note[:end - start]
+        else:
+            note = pluck_string(ev["freq"], ev["dur_sec"], ev["velocity"], ev.get("slide_from_hz"), rng)
+            start = int(round(ev["start_sec"] * SR))
+            end = min(total, start + len(note))
+            if end > start:
+                mix[start:end] += note[:end - start]
 
     # Guitar body (two broad wood/air resonances) and a small room
     body = mix.copy()
@@ -644,21 +830,23 @@ def _tidy_score(xml_path):
 
 
 def improvise_raga(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="teental", seed=42,
-                   density=0.5, adventure=0.5, drone=True, out_file=None, out_prefix=None):
+                   density=0.5, adventure=0.5, drone=True, chords=True,
+                   out_file=None, out_prefix=None):
     """
     Compose, render and notate a piece. See generate_improvisation for the musical controls.
 
     Args:
         drone:      add a tanpura behind the guitar (.wav only)
+        chords:     intersperse Shakti-inspired chords between melodic lines
         out_file:   full path of the .wav (default: in output/music/)
         out_prefix: path without extension for .musicxml and .mid (default: in output/musescore/)
     Returns:
         dict with "wav", "musicxml", "midi" paths, plus "seed", "bpm", "cycles", "note_count",
-        "accent_count", "duration_sec" and "events"
+        "chord_count", "accent_count", "duration_sec" and "events"
     """
     if seed is None:                                # pick one, so the piece can be repeated
         seed = int(np.random.default_rng().integers(1, 1_000_000))
-    events = generate_improvisation(raga, cycles, bpm, sa, tala, seed, density, adventure)
+    events = generate_improvisation(raga, cycles, bpm, sa, tala, seed, density, adventure, chords=chords)
     raga_key, tala_key = raga.lower(), tala.lower()
 
     name = f"improv_{raga_key}_{tala_key}_{bpm:g}bpm_{cycles}cycles_seed{seed}"
@@ -679,6 +867,7 @@ def improvise_raga(raga="yaman", cycles=6, bpm=90, sa=DEFAULT_SA, tala="teental"
     return {
         "wav": out_file, "musicxml": xml_path, "midi": mid_path,
         "seed": seed, "bpm": bpm, "cycles": cycles, "note_count": len(events),
+        "chord_count": sum(1 for e in events if e.get("type") == "chord"),
         "accent_count": sum(e["accent"] for e in events),
         "duration_sec": round(events[-1]["start_sec"] + events[-1]["dur_sec"], 2),
         "events": events,
@@ -700,6 +889,7 @@ if __name__ == "__main__":
     parser.add_argument("--density", type=float, default=0.5, help="0 = few long notes, 1 = fast runs")
     parser.add_argument("--adventure", type=float, default=0.5, help="0 = on the beat, 1 = syncopated and wide")
     parser.add_argument("--no-drone", action="store_true", help="Leave out the tanpura")
+    parser.add_argument("--no-chords", action="store_true", help="Solo melody only (no Shakti chords)")
     parser.add_argument("--out-file", default=None, help="Path of the .wav")
     parser.add_argument("--out-prefix", default=None, help="Path without extension for .musicxml and .mid")
     args = parser.parse_args()
@@ -708,7 +898,7 @@ if __name__ == "__main__":
         res = improvise_raga(
             args.raga, cycles=args.cycles, bpm=args.bpm, sa=args.sa, tala=args.tala, seed=args.seed,
             density=args.density, adventure=args.adventure, drone=not args.no_drone,
-            out_file=args.out_file, out_prefix=args.out_prefix,
+            chords=not args.no_chords, out_file=args.out_file, out_prefix=args.out_prefix,
         )
     except ValueError as err:
         parser.error(str(err))

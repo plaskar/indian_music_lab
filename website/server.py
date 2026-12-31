@@ -51,7 +51,7 @@ import hindustani_talas as ht
 import improvised_raga as ir
 
 # Bump whenever the JSON response schema changes so stale metadata is regenerated cleanly
-CACHE_SCHEMA_VERSION = 2
+CACHE_SCHEMA_VERSION = 3
 
 
 # ==============================================================================
@@ -423,6 +423,7 @@ class MusicLabHandler(BaseHTTPRequestHandler):
             density = round(float(body.get("density", 0.5)), 4)
             adventure = round(float(body.get("adventure", 0.5)), 4)
             drone = bool(body.get("drone", True))
+            chords = bool(body.get("chords", True))
 
             raw_seed = body.get("seed", 42)
             if raw_seed in (None, "", "random"):
@@ -441,6 +442,7 @@ class MusicLabHandler(BaseHTTPRequestHandler):
                 "density": density,
                 "adventure": adventure,
                 "drone": drone,
+                "chords": chords,
                 "seed": seed,
             }
             cache_key = _make_cache_key("improv", cache_params)
@@ -464,7 +466,7 @@ class MusicLabHandler(BaseHTTPRequestHandler):
                 res = ir.improvise_raga(
                     raga=raga, cycles=cycles, bpm=bpm, sa=sa, tala=tala,
                     seed=seed, density=density, adventure=adventure, drone=drone,
-                    out_file=out_wav, out_prefix=out_prefix,
+                    chords=chords, out_file=out_wav, out_prefix=out_prefix,
                 )
                 notation = ir.notes_to_text(res["events"], tala=tala)
                 grouping = ht.HINDUSTANI_TALAS[tala]["vibhag"]
@@ -472,7 +474,7 @@ class MusicLabHandler(BaseHTTPRequestHandler):
                 res = ci.improvise_carnatic_raga(
                     raga=raga, cycles=cycles, bpm=bpm, sa=sa, tala=tala,
                     seed=seed, density=density, adventure=adventure, drone=drone,
-                    out_file=out_wav, out_prefix=out_prefix,
+                    chords=chords, out_file=out_wav, out_prefix=out_prefix,
                 )
                 notation = ci.notes_to_text_carnatic(res["events"], tala=tala)
                 grouping = ct.CARNATIC_TALAS[tala]["grouping"]
@@ -489,7 +491,15 @@ class MusicLabHandler(BaseHTTPRequestHandler):
 
             slim_events = [
                 {
+                    "type": e.get("type", "note"),
                     "swar": e["swar"],
+                    "note_name": e.get("note_name", e["swar"]),
+                    "midi": int(e["midi"]),
+                    "chord_name": e.get("chord_name"),
+                    "chord_notes": e.get("chord_notes"),
+                    "chord_swars": e.get("chord_swars"),
+                    "chord_role": e.get("chord_role"),
+                    "outside_raga": bool(e.get("outside_raga", False)),
                     "start_sec": round(e["start_sec"], 4),
                     "dur_sec": round(e["dur_sec"], 4),
                     "accent": bool(e["accent"]),
@@ -500,6 +510,7 @@ class MusicLabHandler(BaseHTTPRequestHandler):
                     "string_name": fg["string_name"],
                     "string_num": fg["string_num"],
                     "fret": fg["fret"],
+                    "chord_frets": fg.get("chord_notes"),
                 }
                 for e, fg in zip(res["events"], fingerings)
             ]
@@ -508,10 +519,13 @@ class MusicLabHandler(BaseHTTPRequestHandler):
                 "tradition": tradition,
                 "raga": raga,
                 "tala": tala,
+                "sa": sa,
+                "chords": chords,
                 "seed": res["seed"],
                 "bpm": res["bpm"],
                 "cycles": res["cycles"],
                 "note_count": res["note_count"],
+                "chord_count": res.get("chord_count", 0),
                 "accent_count": res["accent_count"],
                 "duration_sec": res["duration_sec"],
                 "grouping": grouping,

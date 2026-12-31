@@ -1,20 +1,106 @@
 /* Indian Music Lab — Raga & Tala Improviser Frontend */
 
 const state = {
+  lang: (typeof localStorage !== "undefined" && localStorage.getItem("iml_lang")) || "en",
   catalog: null,
   tradition: "hindustani",
   selectedRaga: { hindustani: "yaman", carnatic: "kalyani" },
   selectedTala: { hindustani: "teental", carnatic: "adi" },
   events: [],
   tabText: "",
+  lastData: null,
   lastMeta: null,
+  lastCache: null,
   activeNoteIdx: -1,
 };
 
 const $ = (id) => document.getElementById(id);
 
+function dict() {
+  const all = window.IML_I18N || {};
+  return all[state.lang] || all.en || {};
+}
+
+function t(key, vars = {}) {
+  let s = dict()[key];
+  if (s === undefined) {
+    s = (window.IML_I18N && window.IML_I18N.en && window.IML_I18N.en[key]) || key;
+  }
+  return String(s).replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? vars[k] : `{${k}}`));
+}
+
+function ragaDisplayName(r) {
+  const map = dict().ragaNames || {};
+  return map[r.key] || r.name;
+}
+
+function talaDisplayName(tl) {
+  const map = dict().talaNames || {};
+  return map[tl.key] || tl.name;
+}
+
+function sectionDisplayName(sec) {
+  const map = dict().sections || {};
+  return map[sec] || sec;
+}
+
+function beatUnitLabel(label) {
+  if (label === "matras") return t("beatLabelMatras");
+  if (label === "aksharas") return t("beatLabelAksharas");
+  return label;
+}
+
+function applyLanguage(lang) {
+  if (!window.IML_I18N || !window.IML_I18N[lang]) lang = "en";
+  state.lang = lang;
+  try { localStorage.setItem("iml_lang", lang); } catch {}
+  document.documentElement.lang = lang;
+  document.title = t("pageTitle");
+
+  $("brand-mark").textContent = t("brandMark");
+  $("brand-title").textContent = t("brandTitle");
+  $("brand-sub").textContent = t("brandSub");
+
+  document.querySelectorAll(".lang-btn").forEach((b) => {
+    const active = b.dataset.lang === lang;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-pressed", String(active));
+  });
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+
+  $("empty-main").innerHTML = t("emptyMain");
+  $("empty-sub").textContent = t("emptySub");
+
+  if (!$("btn-preview-tala").disabled) {
+    $("btn-preview-tala").textContent = t("previewTala");
+  }
+
+  if (state.lastCache) {
+    updateServerStatus(state.lastCache);
+  }
+  if (state.catalog) {
+    renderSidebar();
+    renderSelectionDetails();
+  }
+  if (state.lastData) {
+    renderPieceStats(state.lastData);
+    renderLiveFlow($("view-flow"), state.events, "swar", state.lastData.sa);
+    renderLiveFlow($("view-notes"), state.events, "western", state.lastData.sa);
+    renderGuitarTab(state.lastData.guitar_tab);
+    if (state.activeNoteIdx >= 0) {
+      const idx = state.activeNoteIdx;
+      state.activeNoteIdx = -1;
+      highlightNote(idx);
+    }
+  }
+}
+
 async function init() {
   bindUI();
+  applyLanguage(state.lang);
   try {
     const [catRes, healthRes] = await Promise.all([
       fetch("/api/catalog"),
@@ -26,18 +112,24 @@ async function init() {
     if (healthRes.ok) {
       const health = await healthRes.json();
       $("server-dot").classList.add("ok");
+      state.lastCache = health.cache;
       updateServerStatus(health.cache);
     }
     renderSidebar();
     renderSelectionDetails();
   } catch (err) {
     $("server-dot").classList.add("err");
-    $("server-status").textContent = "Backend unreachable — start website/server.py";
-    showError("Could not connect to the Python backend. Start it with: python3 website/server.py");
+    $("server-status").textContent = t("backendUnreachable");
+    showError(t("backendError"));
   }
 }
 
 function bindUI() {
+  // Language switcher (EN / HI / BN)
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyLanguage(btn.dataset.lang));
+  });
+
   // Tradition tabs
   document.querySelectorAll(".trad-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -79,7 +171,7 @@ function bindUI() {
   // Preview tala button
   $("btn-preview-tala").addEventListener("click", previewTala);
 
-  // View tabs (Live Swar Flow vs Guitar Tablature vs Cycle Text Grid)
+  // View tabs (Live Swar Flow vs Live Note Flow vs Guitar Tablature vs Cycle Text Grid)
   document.querySelectorAll(".view-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       const view = tab.dataset.view;
@@ -87,6 +179,7 @@ function bindUI() {
         t.classList.toggle("active", t.dataset.view === view)
       );
       $("view-flow").classList.toggle("hidden", view !== "flow");
+      $("view-notes").classList.toggle("hidden", view !== "notes");
       $("view-tab").classList.toggle("hidden", view !== "tab");
       $("view-grid").classList.toggle("hidden", view !== "grid");
     });
@@ -98,8 +191,8 @@ function bindUI() {
     try {
       await navigator.clipboard.writeText(state.tabText);
       const btn = $("btn-copy-tab");
-      btn.textContent = "✓ Copied!";
-      setTimeout(() => { btn.textContent = "📋 Copy ASCII Tab"; }, 1500);
+      btn.textContent = t("copiedTab");
+      setTimeout(() => { btn.textContent = t("copyTab"); }, 1500);
     } catch {
       showError("Clipboard copy failed in this browser context.");
     }
@@ -156,7 +249,7 @@ function renderSidebar() {
       ? `${r.thaat} · ${r.prahar}`
       : `${r.classification}`;
     li.innerHTML = `
-      <div class="catalog-item-name">${escapeHtml(r.name)}</div>
+      <div class="catalog-item-name">${escapeHtml(ragaDisplayName(r))}</div>
       <div class="catalog-item-sub">${escapeHtml(sub)}</div>
     `;
     li.addEventListener("click", () => {
@@ -175,8 +268,8 @@ function renderSidebar() {
     li.setAttribute("role", "option");
     li.setAttribute("aria-selected", String(t.key === activeTalaKey));
     li.innerHTML = `
-      <div class="catalog-item-name">${escapeHtml(t.name)}</div>
-      <div class="catalog-item-sub">${t.beats} ${t.beat_label} · ${escapeHtml(t.structure)}</div>
+      <div class="catalog-item-name">${escapeHtml(talaDisplayName(t))}</div>
+      <div class="catalog-item-sub">${t.beats} ${escapeHtml(beatUnitLabel(t.beat_label))} · ${escapeHtml(t.structure)}</div>
     `;
     li.addEventListener("click", () => {
       state.selectedTala[state.tradition] = t.key;
@@ -191,31 +284,34 @@ function renderSelectionDetails() {
   const raga = getActiveRaga();
   const tala = getActiveTala();
   const isHind = state.tradition === "hindustani";
+  const rName = ragaDisplayName(raga);
+  const tName = talaDisplayName(tala);
+  const bUnit = beatUnitLabel(tala.beat_label);
 
-  $("active-tradition-badge").textContent = isHind ? "North · Hindustani" : "South · Carnatic";
-  $("active-tala-badge").textContent = `${tala.name} · ${tala.beats} ${tala.beat_label}`;
-  $("active-raga-name").textContent = raga.name;
+  $("active-tradition-badge").textContent = isHind ? t("badgeNorth") : t("badgeSouth");
+  $("active-tala-badge").textContent = `${tName} · ${tala.beats} ${bUnit}`;
+  $("active-raga-name").textContent = rName;
   $("active-raga-meta").textContent = isHind
-    ? `Thaat: ${raga.thaat}  •  Time: ${raga.prahar}`
+    ? t("thaatMeta", { thaat: raga.thaat, prahar: raga.prahar })
     : `${raga.classification}`;
 
   $("raga-vadi-tag").textContent = isHind
-    ? `Vadi: ${raga.vadi} · Samvadi: ${raga.samvadi}`
-    : `Jeeva Swaras: ${(raga.jeeva_swaras || []).join(", ")}`;
+    ? t("vadiTag", { vadi: raga.vadi, samvadi: raga.samvadi })
+    : t("jeevaTag", { swaras: (raga.jeeva_swaras || []).join(", ") });
 
-  $("label-arohana").textContent = isHind ? "Arohana" : "Arohanam";
-  $("label-avarohana").textContent = isHind ? "Avarohana" : "Avarohanam";
-  $("label-pakad").textContent = isHind ? "Pakad (Signature)" : "Sanchara (Signature)";
+  $("label-arohana").textContent = isHind ? t("arohana") : t("arohanam");
+  $("label-avarohana").textContent = isHind ? t("avarohana") : t("avarohanam");
+  $("label-pakad").textContent = isHind ? t("pakadLabel") : t("sancharaLabel");
 
   renderChips($("raga-arohana"), raga.arohana, "swar-chip");
   renderChips($("raga-avarohana"), raga.avarohana, "swar-chip");
   renderChips($("raga-pakad"), raga.pakad, "swar-chip");
   $("raga-rasa").textContent = raga.rasa || "";
 
-  $("tala-card-title").textContent = tala.name;
-  $("tala-structure").textContent = `${tala.beats} ${tala.beat_label} (${tala.structure})`;
-  $("tala-default-bpm").textContent = `Typical ${tala.default_bpm} BPM`;
-  $("tala-pattern-label").textContent = tala.pattern_label;
+  $("tala-card-title").textContent = tName;
+  $("tala-structure").textContent = `${tala.beats} ${bUnit} (${tala.structure})`;
+  $("tala-default-bpm").textContent = t("typicalBpm", { bpm: tala.default_bpm });
+  $("tala-pattern-label").textContent = isHind ? t("thekaLabel") : t("konnakolLabel");
   renderChips($("tala-pattern"), (tala.pattern || []).slice(0, 32), "bol-chip");
   $("tala-notes").textContent = tala.notes || "";
 
@@ -246,7 +342,10 @@ async function generatePiece() {
   $("result-state").classList.add("hidden");
   $("download-links").classList.add("hidden");
   $("loading-state").classList.remove("hidden");
-  $("loading-text").textContent = `Composing ${raga.name} in ${tala.name} on Python backend...`;
+  $("loading-text").textContent = t("loadingPiece", {
+    raga: ragaDisplayName(raga),
+    tala: talaDisplayName(tala),
+  });
 
   const rawSeed = $("ctrl-seed").value.trim();
   const payload = {
@@ -260,6 +359,7 @@ async function generatePiece() {
     adventure: Number($("ctrl-adventure").value),
     seed: rawSeed === "" || rawSeed.toLowerCase() === "random" ? "random" : Number(rawSeed),
     drone: $("ctrl-drone").checked,
+    chords: $("ctrl-chords").checked,
   };
 
   try {
@@ -273,10 +373,12 @@ async function generatePiece() {
 
     state.events = data.events || [];
     state.tabText = (data.guitar_tab && data.guitar_tab.text) || "";
+    state.lastData = data;
     state.lastMeta = { raga: data.raga, tala: data.tala, seed: data.seed };
     state.activeNoteIdx = -1;
 
     if (data.cache) {
+      state.lastCache = data.cache;
       updateServerStatus(data.cache);
     }
 
@@ -296,20 +398,11 @@ async function generatePiece() {
     $("download-links").classList.remove("hidden");
 
     // Stats
-    const statItems = [
-      { label: `Duration: ${data.duration_sec}s`, cls: "" },
-      { label: `Notes: ${data.note_count}`, cls: "" },
-      { label: `Accents: ${data.accent_count}`, cls: "" },
-      { label: `BPM: ${data.bpm}`, cls: "" },
-      { label: `Seed: ${data.seed}`, cls: "" },
-      { label: data.cached ? "⚡ Cached" : "Rendered", cls: data.cached ? "cached" : "" },
-    ];
-    $("piece-stats").innerHTML = statItems
-      .map((s) => `<span class="stat-chip ${s.cls}">${escapeHtml(s.label)}</span>`)
-      .join("");
+    renderPieceStats(data);
 
-    // Render Live Swar Flow, Guitar Tablature, and Text Grid
-    renderSwarFlow(state.events);
+    // Render Live Swar Flow, Live Note Flow (Western), Guitar Tablature, and Text Grid
+    renderLiveFlow($("view-flow"), state.events, "swar", data.sa);
+    renderLiveFlow($("view-notes"), state.events, "western", data.sa);
     renderGuitarTab(data.guitar_tab);
     $("view-grid").textContent = data.notation || "";
 
@@ -324,10 +417,46 @@ async function generatePiece() {
   }
 }
 
-function renderSwarFlow(events) {
-  const container = $("view-flow");
+function renderPieceStats(data) {
+  const statItems = [
+    { label: t("statDuration", { val: data.duration_sec }), cls: "" },
+    { label: t("statNotes", { val: data.note_count }), cls: "" },
+    ...(data.chord_count > 0 ? [{ label: t("statChords", { val: data.chord_count }), cls: "chord-stat" }] : []),
+    { label: t("statAccents", { val: data.accent_count }), cls: "" },
+    { label: t("statBpm", { val: data.bpm }), cls: "" },
+    { label: t("statSeed", { val: data.seed }), cls: "" },
+    { label: data.cached ? t("statCached") : t("statRendered"), cls: data.cached ? "cached" : "" },
+  ];
+  $("piece-stats").innerHTML = statItems
+    .map((s) => `<span class="stat-chip ${s.cls}">${escapeHtml(s.label)}</span>`)
+    .join("");
+}
+
+function renderLiveFlow(container, events, mode, saLabel) {
   container.innerHTML = "";
   if (!events.length) return;
+
+  const isWestern = mode === "western";
+  const hasChords = events.some((e) => e.type === "chord");
+
+  // Helpful subtle legend bar for Western Note Flow / Chords
+  if (isWestern || hasChords) {
+    const legend = document.createElement("div");
+    legend.className = "flow-legend";
+    const parts = [];
+    if (isWestern) {
+      parts.push(t("legendWestern", { sa: saLabel || $("ctrl-sa").value }));
+    } else {
+      parts.push(t("legendSwar"));
+    }
+    parts.push(t("legendSlide"));
+    if (hasChords) {
+      parts.push(t("legendRagaChord"));
+      parts.push(t("legendOutsideChord"));
+    }
+    legend.textContent = parts.join("  ·  ");
+    container.appendChild(legend);
+  }
 
   // Group consecutive events by section
   const groups = [];
@@ -346,21 +475,53 @@ function renderSwarFlow(events) {
     box.className = "section-group";
     const label = document.createElement("div");
     label.className = "section-group-label";
-    label.textContent = g.section;
+    label.textContent = sectionDisplayName(g.section);
     box.appendChild(label);
 
     const pills = document.createElement("div");
     pills.className = "note-pills";
     g.items.forEach(({ ev, idx }) => {
+      const isChord = ev.type === "chord";
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "note-pill" + (ev.accent ? " accented" : "");
+      btn.className =
+        "note-pill" +
+        (ev.accent ? " accented" : "") +
+        (isChord ? " chord-pill" : "") +
+        (isChord && ev.outside_raga ? " outside-chord" : "");
       btn.dataset.idx = String(idx);
-      btn.textContent = (ev.slide ? "~" : "") + ev.swar;
-      const fretInfo = ev.string_name !== undefined
-        ? ` · String ${ev.string_num} (${ev.string_name}) fret ${ev.fret}`
-        : "";
-      btn.title = `${ev.swar} at ${ev.start_sec.toFixed(2)}s (${ev.section})${fretInfo}`;
+
+      if (isChord) {
+        const icon = ev.outside_raga ? "✦" : "♫";
+        if (isWestern) {
+          btn.textContent = `${icon} ${ev.chord_name || ev.note_name}`;
+        } else {
+          btn.textContent = `${icon} ${ev.chord_name || ev.swar}`;
+          if (ev.swar) {
+            const sub = document.createElement("span");
+            sub.className = "chord-swar-sub";
+            sub.textContent = `(${ev.swar})`;
+            btn.appendChild(document.createTextNode(" "));
+            btn.appendChild(sub);
+          }
+        }
+        const notesStr = (ev.chord_notes || []).join(" ");
+        const swarsStr = (ev.chord_swars || []).join(" ");
+        const fretsStr = (ev.chord_frets || [])
+          .map((f) => `${f.string_name}:${f.fret}`)
+          .join(" ");
+        const flavor = ev.outside_raga ? "Shakti color (outside raga)" : `In-raga ${ev.chord_role || "chord"}`;
+        btn.title = `${ev.chord_name} [${notesStr}] (${swarsStr}) · ${flavor} · ${ev.start_sec.toFixed(2)}s${fretsStr ? " · Frets " + fretsStr : ""}`;
+      } else {
+        const display = isWestern ? (ev.note_name || ev.swar) : ev.swar;
+        btn.textContent = (ev.slide ? "~" : "") + display;
+        const alt = isWestern ? `Swar ${ev.swar}` : `Note ${ev.note_name || ""}`;
+        const fretInfo = ev.string_name !== undefined
+          ? ` · String ${ev.string_num} (${ev.string_name}) fret ${ev.fret}`
+          : "";
+        btn.title = `${display} (${alt}) at ${ev.start_sec.toFixed(2)}s (${ev.section})${fretInfo}`;
+      }
+
       btn.addEventListener("click", () => {
         audio.currentTime = ev.start_sec;
         audio.play().catch(() => {});
@@ -395,34 +556,34 @@ function renderGuitarTab(guitarTab) {
     pre.textContent = "";
     return;
   }
-  $("tab-tuning-label").textContent =
-    `Tuning: ${guitarTab.tuning_label} · / slide up · \\ slide down (meend) · > accent`;
+  $("tab-tuning-label").textContent = t("tuningLabel", { tuning: guitarTab.tuning_label });
   pre.textContent = guitarTab.text;
 }
 
 function updateServerStatus(cacheStats) {
   if (cacheStats) {
-    $("server-status").textContent =
-      `Python backend · Cache ${cacheStats.items}/${cacheStats.max_items} (${cacheStats.size_mb}/${cacheStats.max_mb} MB)`;
+    $("server-status").textContent = t("backendCache", cacheStats);
   } else {
-    $("server-status").textContent = "Backend ready · Python (numpy/scipy)";
+    $("server-status").textContent = t("backendReady");
   }
 }
 
 function highlightNote(idx) {
   if (state.activeNoteIdx >= 0) {
-    const prev = document.querySelector(`.note-pill[data-idx="${state.activeNoteIdx}"]`);
-    if (prev) prev.classList.remove("playing");
+    document
+      .querySelectorAll(`.note-pill[data-idx="${state.activeNoteIdx}"]`)
+      .forEach((prev) => prev.classList.remove("playing"));
   }
   state.activeNoteIdx = idx;
   if (idx >= 0) {
-    const curr = document.querySelector(`.note-pill[data-idx="${idx}"]`);
-    if (curr) {
-      curr.classList.add("playing");
-      if (curr.offsetParent !== null) {
-        curr.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      }
-    }
+    document
+      .querySelectorAll(`.note-pill[data-idx="${idx}"]`)
+      .forEach((curr) => {
+        curr.classList.add("playing");
+        if (curr.offsetParent !== null) {
+          curr.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
+      });
   }
 }
 
@@ -431,7 +592,7 @@ async function previewTala() {
   const btn = $("btn-preview-tala");
   const audio = $("tala-audio");
   btn.disabled = true;
-  btn.textContent = "Rendering...";
+  btn.textContent = t("rendering");
   hideError();
   try {
     const res = await fetch("/api/preview-tala", {
@@ -452,7 +613,7 @@ async function previewTala() {
     showError(err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "♪ Preview Tala";
+    btn.textContent = t("previewTala");
   }
 }
 

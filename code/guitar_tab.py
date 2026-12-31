@@ -22,6 +22,8 @@ CLI Usage:
 import argparse
 import math
 
+import shakti_chords as sc
+
 # Standard tuning from string 1 (high e) down to string 6 (low E)
 STANDARD_TUNING = (
     ("e", 64),  # String 1: E4
@@ -154,16 +156,58 @@ def assign_fingerings(events, tuning=STANDARD_TUNING, max_fret=MAX_FRET):
 
     result = []
     for i, (s_idx, fret) in enumerate(chosen):
+        ev = events[i]
+        chord_midis = ev.get("chord_midis")
+        if chord_midis:
+            # Anchor hand position near the preceding/following melodic fret when available
+            anchor = 3
+            if i > 0 and not events[i - 1].get("chord_midis"):
+                anchor = chosen[i - 1][1]
+            elif i + 1 < n and not events[i + 1].get("chord_midis"):
+                anchor = chosen[i + 1][1]
+            voicing = (
+                sc.find_chord_voicing(chord_midis, tuning=tuning, max_fret=min(15, max_fret),
+                                      max_span=4, anchor_fret=anchor)
+                or sc.find_chord_voicing(chord_midis, tuning=tuning, max_fret=max_fret,
+                                         max_span=5, anchor_fret=anchor)
+            )
+            if voicing:
+                chord_notes = [
+                    {
+                        "string_idx": cs,
+                        "string_num": cs + 1,
+                        "string_name": tuning[cs][0],
+                        "fret": int(cf),
+                    }
+                    for cs, cf in voicing
+                ]
+                root_s, root_f = voicing[0]
+                result.append({
+                    "index": i,
+                    "is_chord": True,
+                    "chord_name": ev.get("chord_name", ""),
+                    "chord_notes": chord_notes,
+                    "string_idx": root_s,
+                    "string_num": root_s + 1,
+                    "string_name": tuning[root_s][0],
+                    "fret": int(root_f),
+                    "slide": "",
+                })
+                continue
+
         slide = ""
-        if i > 0 and events[i].get("slide_from_hz"):
+        if i > 0 and ev.get("slide_from_hz"):
             prev_midi = int(events[i - 1]["midi"])
-            cur_midi = int(events[i]["midi"])
+            cur_midi = int(ev["midi"])
             if cur_midi > prev_midi:
                 slide = "/"
             elif cur_midi < prev_midi:
                 slide = "\\"
         result.append({
             "index": i,
+            "is_chord": False,
+            "chord_name": None,
+            "chord_notes": None,
             "string_idx": s_idx,
             "string_num": s_idx + 1,
             "string_name": tuning[s_idx][0],
@@ -257,26 +301,72 @@ def events_to_tab_data(events, grouping, steps_per_beat=STEPS_PER_BEAT,
                         string_rows[s_idx].append({"text": "-" * col_width, "idx": None})
                 else:
                     ev_idx, ev, fg = entry
-                    swar_tok = (">" if ev.get("accent") else "") + ev.get("swar", "")
-                    swar_cells.append({
-                        "text": _pad_token(swar_tok, col_width, fill=" "),
-                        "idx": ev_idx,
-                        "accent": bool(ev.get("accent")),
-                    })
-                    fret_tok = f"{fg['slide']}{fg['fret']}"
-                    for s_idx in range(len(tuning)):
-                        if s_idx == fg["string_idx"]:
-                            string_rows[s_idx].append({
-                                "text": _pad_token(fret_tok, col_width, fill="-"),
-                                "idx": ev_idx,
-                                "accent": bool(ev.get("accent")),
-                            })
-                        else:
-                            string_rows[s_idx].append({"text": "-" * col_width, "idx": None})
+                    if fg.get("is_chord") and fg.get("chord_notes"):
+                        chord_lbl = (">" if ev.get("accent") else "") + (ev.get("chord_name") or ev.get("swar", ""))
+                        swar_cells.append({
+                            "text": _pad_token(chord_lbl, col_width, fill=" "),
+                            "full_label": chord_lbl,
+                            "is_chord": True,
+                            "idx": ev_idx,
+                            "accent": bool(ev.get("accent")),
+                        })
+                        by_str = {cn["string_idx"]: cn["fret"] for cn in fg["chord_notes"]}
+                        for s_idx in range(len(tuning)):
+                            if s_idx in by_str:
+                                string_rows[s_idx].append({
+                                    "text": _pad_token(str(by_str[s_idx]), col_width, fill="-"),
+                                    "idx": ev_idx,
+                                    "accent": bool(ev.get("accent")),
+                                    "is_chord": True,
+                                })
+                            else:
+                                string_rows[s_idx].append({"text": "-" * col_width, "idx": None})
+                    else:
+                        swar_tok = (">" if ev.get("accent") else "") + ev.get("swar", "")
+                        swar_cells.append({
+                            "text": _pad_token(swar_tok, col_width, fill=" "),
+                            "full_label": swar_tok,
+                            "is_chord": False,
+                            "idx": ev_idx,
+                            "accent": bool(ev.get("accent")),
+                        })
+                        fret_tok = f"{fg['slide']}{fg['fret']}"
+                        for s_idx in range(len(tuning)):
+                            if s_idx == fg["string_idx"]:
+                                string_rows[s_idx].append({
+                                    "text": _pad_token(fret_tok, col_width, fill="-"),
+                                    "idx": ev_idx,
+                                    "accent": bool(ev.get("accent")),
+                                })
+                            else:
+                                string_rows[s_idx].append({"text": "-" * col_width, "idx": None})
             cursor += v_steps
 
-        # Assemble plain text lines for this cycle
-        swar_line = "   " + "".join(cell["text"] for cell in swar_cells).rstrip()
+        # Assemble plain text lines for this cycle (allowing full chord names to flow into empty space)
+        cell_starts = []
+        pos = 0
+        for cell in swar_cells:
+            cell_starts.append(pos)
+            pos += len(cell["text"])
+        canvas = list(" " * (pos + 12))
+        for ci_idx, cell in enumerate(swar_cells):
+            start_col = cell_starts[ci_idx]
+            if cell.get("full_label"):
+                lbl = cell["full_label"]
+                # Find max space before next occupied cell or barline
+                next_col = len(canvas)
+                for nxt in range(ci_idx + 1, len(swar_cells)):
+                    nc = swar_cells[nxt]
+                    if nc.get("idx") is not None or nc["text"].strip() == "|":
+                        next_col = max(start_col + len(cell["text"]), cell_starts[nxt] - 1)
+                        break
+                avail = max(len(cell["text"]), next_col - start_col)
+                clipped = lbl[:avail]
+                for k, ch in enumerate(clipped):
+                    canvas[start_col + k] = ch
+            elif cell["text"] == "|":
+                canvas[start_col] = "|"
+        swar_line = "   " + "".join(canvas).rstrip()
         ascii_rows = []
         structured_rows = []
         for s_idx, (s_name, _) in enumerate(tuning):

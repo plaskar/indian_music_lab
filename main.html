@@ -11,28 +11,34 @@
     <!-- Left Sidebar: Tradition Switcher + Ragas & Talas -->
     <aside class="sidebar" aria-label="Raga and Tala Explorer">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">स</div>
+        <div class="brand-mark" id="brand-mark" aria-hidden="true">स</div>
         <div>
-          <h1>Indian Music Lab</h1>
-          <p class="brand-sub">Raga &amp; Tala Improviser</p>
+          <h1 id="brand-title">Indian Music Lab</h1>
+          <p class="brand-sub" id="brand-sub">Raga &amp; Tala Improviser</p>
         </div>
+      </div>
+
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" class="lang-btn active" data-lang="en" aria-pressed="true">English</button>
+        <button type="button" class="lang-btn" data-lang="hi" aria-pressed="false">हिन्दी</button>
+        <button type="button" class="lang-btn" data-lang="bn" aria-pressed="false">বাংলা</button>
       </div>
 
       <div class="tradition-switch" role="tablist" aria-label="Classical Tradition">
         <button id="tab-hindustani" class="trad-btn active" role="tab" aria-selected="true" data-tradition="hindustani">
-          <span class="trad-title">North Indian</span>
-          <span class="trad-sub">Hindustani</span>
+          <span class="trad-title" data-i18n="northIndian">North Indian</span>
+          <span class="trad-sub" data-i18n="hindustani">Hindustani</span>
         </button>
         <button id="tab-carnatic" class="trad-btn" role="tab" aria-selected="false" data-tradition="carnatic">
-          <span class="trad-title">South Indian</span>
-          <span class="trad-sub">Carnatic</span>
+          <span class="trad-title" data-i18n="southIndian">South Indian</span>
+          <span class="trad-sub" data-i18n="carnatic">Carnatic</span>
         </button>
       </div>
 
       <div class="sidebar-scroll">
         <section class="catalog-section">
           <div class="section-header">
-            <h2>Ragas</h2>
+            <h2 data-i18n="ragas">Ragas</h2>
             <span id="raga-count" class="count-pill">10</span>
           </div>
           <ul id="raga-list" class="catalog-list" role="listbox" aria-label="Ragas"></ul>
@@ -40,7 +46,7 @@
 
         <section class="catalog-section">
           <div class="section-header">
-            <h2>Talas</h2>
+            <h2 data-i18n="talas">Talas</h2>
             <span id="tala-count" class="count-pill">10</span>
           </div>
           <ul id="tala-list" class="catalog-list" role="listbox" aria-label="Talas"></ul>
@@ -67,7 +73,7 @@
         <div class="header-actions">
           <button id="btn-generate" class="btn-primary">
             <span class="btn-icon" aria-hidden="true">▶</span>
-            <span class="btn-label">Generate Improvisation</span>
+            <span class="btn-label" data-i18n="generateBtn">Generate Improvisation</span>
           </button>
         </div>
       </header>
@@ -76,7 +82,7 @@
       <section class="info-grid">
         <article class="card info-card">
           <div class="card-head">
-            <h3>Raga Grammar</h3>
+            <h3 data-i18n="ragaGrammar">Raga Grammar</h3>
             <span id="raga-vadi-tag" class="subtle-tag"></span>
           </div>
           <div class="scale-rows">
@@ -119,32 +125,32 @@
       <!-- Controls Panel (mirrors code/improvised_raga.py) -->
       <section class="card controls-card">
         <div class="card-head">
-          <h3>Improvisation Controls</h3>
-          <span class="subtle-tag">Karplus-Strong Guitar + Tanpura/Tambura</span>
+          <h3 data-i18n="controlsTitle">Improvisation Controls</h3>
+          <span class="subtle-tag" data-i18n="controlsSub">Karplus-Strong Guitar + Tanpura/Tambura</span>
         </div>
         <div class="controls-grid">
           <label class="control">
-            <span class="control-label">Cycles <strong id="val-cycles">6</strong></span>
+            <span class="control-label"><span data-i18n="ctrlCycles">Cycles</span> <strong id="val-cycles">6</strong></span>
             <input type="range" id="ctrl-cycles" min="2" max="14" step="1" value="6" />
           </label>
 
           <label class="control">
-            <span class="control-label">Tempo (BPM) <strong id="val-bpm">90</strong></span>
+            <span class="control-label"><span data-i18n="ctrlBpm">Tempo (BPM)</span> <strong id="val-bpm">90</strong></span>
             <input type="range" id="ctrl-bpm" min="45" max="180" step="1" value="90" />
           </label>
 
           <label class="control">
-            <span class="control-label">Density <strong id="val-density">0.50</strong></span>
+            <span class="control-label"><span data-i18n="ctrlDensity">Density</span> <strong id="val-density">0.50</strong></span>
             <input type="range" id="ctrl-density" min="0" max="1" step="0.05" value="0.5" />
           </label>
 
           <label class="control">
-            <span class="control-label">Adventure <strong id="val-adventure">0.50</strong></span>
+            <span class="control-label"><span data-i18n="ctrlAdventure">Adventure</span> <strong id="val-adventure">0.50</strong></span>
             <input type="range" id="ctrl-adventure" min="0" max="1" step="0.05" value="0.5" />
           </label>
 
           <label class="control">
-            <span class="control-label">Root Sa / Shruti</span>
+            <span class="control-label" data-i18n="ctrlSa">Root Sa / Shruti</span>
             <select id="ctrl-sa">
               <option value="A2">A2 (110 Hz)</option>
               <option value="B2">B2 (123 Hz)</option>
@@ -162,7 +168,7 @@
           </label>
 
           <div class="control">
-            <span class="control-label">Seed</span>
+            <span class="control-label" data-i18n="ctrlSeed">Seed</span>
             <div class="seed-row">
               <input type="text" id="ctrl-seed" value="42" placeholder="42 or random" />
               <button id="btn-random-seed" class="btn-ghost btn-sm" type="button" title="Pick a random seed">🎲</button>
@@ -171,7 +177,12 @@
 
           <label class="control control-toggle">
             <input type="checkbox" id="ctrl-drone" checked />
-            <span>Include Tanpura / Tambura Drone</span>
+            <span data-i18n="ctrlDrone">Include Tanpura / Tambura Drone</span>
+          </label>
+
+          <label class="control control-toggle">
+            <input type="checkbox" id="ctrl-chords" checked />
+            <span data-i18n="ctrlChords">Include Shakti Chords</span>
           </label>
         </div>
       </section>
@@ -179,19 +190,19 @@
       <!-- Output & Player Panel -->
       <section class="card output-card" id="output-panel">
         <div class="card-head">
-          <h3>Generated Piece</h3>
+          <h3 data-i18n="generatedPiece">Generated Piece</h3>
           <div id="download-links" class="download-links hidden">
-            <a id="dl-wav" class="btn-ghost btn-sm" download>⬇ WAV</a>
-            <a id="dl-xml" class="btn-ghost btn-sm" download>⬇ MuseScore (.musicxml)</a>
-            <a id="dl-mid" class="btn-ghost btn-sm" download>⬇ MIDI (.mid)</a>
+            <a id="dl-wav" class="btn-ghost btn-sm" download data-i18n="dlWav">⬇ WAV</a>
+            <a id="dl-xml" class="btn-ghost btn-sm" download data-i18n="dlXml">⬇ MuseScore (.musicxml)</a>
+            <a id="dl-mid" class="btn-ghost btn-sm" download data-i18n="dlMid">⬇ MIDI (.mid)</a>
           </div>
         </div>
 
         <div id="error-banner" class="error-banner hidden" role="alert"></div>
 
         <div id="empty-state" class="empty-state">
-          <p>Select any <strong>Hindustani</strong> or <strong>Carnatic</strong> raga and tala from the sidebar, adjust your controls, and click <strong>Generate Improvisation</strong>.</p>
-          <p class="empty-sub">The Python backend composes the arohana/avarohana, pakad/sanchara theme, improvised tala cycles, and closing tihai/korvai, then synthesizes guitar + drone audio and MuseScore notation.</p>
+          <p id="empty-main">Select any <strong>Hindustani</strong> or <strong>Carnatic</strong> raga and tala from the sidebar, adjust your controls, and click <strong>Generate Improvisation</strong>.</p>
+          <p id="empty-sub" class="empty-sub">The Python backend composes the arohana/avarohana, pakad/sanchara theme, improvised tala cycles, and closing tihai/korvai, then synthesizes guitar + drone audio and MuseScore notation.</p>
         </div>
 
         <div id="loading-state" class="loading-state hidden">
@@ -206,18 +217,20 @@
           </div>
 
           <div class="view-tabs">
-            <button class="view-tab active" data-view="flow">Live Swar Flow</button>
-            <button class="view-tab" data-view="tab">Guitar Tablature</button>
-            <button class="view-tab" data-view="grid">Cycle Text Grid</button>
+            <button class="view-tab active" data-view="flow" data-i18n="tabSwarFlow">Live Swar Flow</button>
+            <button class="view-tab" data-view="notes" data-i18n="tabNoteFlow">Live Note Flow</button>
+            <button class="view-tab" data-view="tab" data-i18n="tabGuitarTab">Guitar Tablature</button>
+            <button class="view-tab" data-view="grid" data-i18n="tabTextGrid">Cycle Text Grid</button>
           </div>
 
           <div id="view-flow" class="swar-flow-container"></div>
+          <div id="view-notes" class="swar-flow-container hidden"></div>
           <div id="view-tab" class="tab-view hidden">
             <div class="tab-toolbar">
               <span id="tab-tuning-label" class="subtle-tag">Tuning: E A D G B e (Standard) · / slide up · \ slide down (meend)</span>
               <div class="tab-actions">
-                <button id="btn-copy-tab" class="btn-ghost btn-sm" type="button">📋 Copy ASCII Tab</button>
-                <button id="btn-download-tab" class="btn-ghost btn-sm" type="button">⬇ Download .txt</button>
+                <button id="btn-copy-tab" class="btn-ghost btn-sm" type="button" data-i18n="copyTab">📋 Copy ASCII Tab</button>
+                <button id="btn-download-tab" class="btn-ghost btn-sm" type="button" data-i18n="downloadTab">⬇ Download .txt</button>
               </div>
             </div>
             <pre id="tab-pre" class="tab-pre"></pre>
@@ -228,6 +241,7 @@
     </main>
   </div>
 
+  <script src="/website/i18n.js"></script>
   <script src="/website/app.js"></script>
 </body>
 </html>

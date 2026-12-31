@@ -473,11 +473,22 @@ def write_musicxml(events, bpm=100.0, time_sig=(4, 4), title="Transcribed Score"
         for kind, chunk_divs, ev, tie_start, tie_stop in items:
             sub_parts = _split_duration_divs(chunk_divs)
             for p_idx, sub_d in enumerate(sub_parts):
-                n_el = ET.SubElement(meas, "note")
-                if kind == "rest":
-                    ET.SubElement(n_el, "rest")
+                is_first_sub = (p_idx == 0)
+                is_last_sub = (p_idx == len(sub_parts) - 1)
+                n_type, is_dotted = _DUR_TABLE[sub_d]
+
+                if kind == "note" and not percussion and ev.get("chord_midis"):
+                    pitches = sorted(int(m) for m in ev["chord_midis"])
                 else:
-                    if percussion:
+                    pitches = [None] if (kind == "rest" or percussion) else [int(ev["midi"])]
+
+                for c_idx, midi_val in enumerate(pitches):
+                    n_el = ET.SubElement(meas, "note")
+                    if c_idx > 0:
+                        ET.SubElement(n_el, "chord")
+                    if kind == "rest":
+                        ET.SubElement(n_el, "rest")
+                    elif percussion:
                         unp = ET.SubElement(n_el, "unpitched")
                         cls = ev.get("class", "mid")
                         disp_step, disp_oct = {"bass": ("F", 4), "mid": ("C", 5), "high": ("G", 5)}.get(cls, ("C", 5))
@@ -485,40 +496,37 @@ def write_musicxml(events, bpm=100.0, time_sig=(4, 4), title="Transcribed Score"
                         ET.SubElement(unp, "display-octave").text = str(disp_oct)
                     else:
                         pitch = ET.SubElement(n_el, "pitch")
-                        step, alter, octv = _midi_to_pitch_xml(ev["midi"])
+                        step, alter, octv = _midi_to_pitch_xml(midi_val)
                         ET.SubElement(pitch, "step").text = step
                         if alter != 0:
                             ET.SubElement(pitch, "alter").text = str(alter)
                         ET.SubElement(pitch, "octave").text = str(octv)
 
-                ET.SubElement(n_el, "duration").text = str(sub_d)
-                is_first_sub = (p_idx == 0)
-                is_last_sub = (p_idx == len(sub_parts) - 1)
-                if kind == "note":
-                    if (tie_stop and is_first_sub) or (not is_first_sub):
-                        ET.SubElement(n_el, "tie", type="stop")
-                    if (tie_start and is_last_sub) or (not is_last_sub):
-                        ET.SubElement(n_el, "tie", type="start")
+                    ET.SubElement(n_el, "duration").text = str(sub_d)
+                    if kind == "note":
+                        if (tie_stop and is_first_sub) or (not is_first_sub):
+                            ET.SubElement(n_el, "tie", type="stop")
+                        if (tie_start and is_last_sub) or (not is_last_sub):
+                            ET.SubElement(n_el, "tie", type="start")
 
-                n_type, is_dotted = _DUR_TABLE[sub_d]
-                ET.SubElement(n_el, "type").text = n_type
-                if is_dotted:
-                    ET.SubElement(n_el, "dot")
+                    ET.SubElement(n_el, "type").text = n_type
+                    if is_dotted:
+                        ET.SubElement(n_el, "dot")
 
-                if kind == "note" and is_first_sub:
-                    notations = None
-                    if ev.get("accent"):
-                        notations = ET.SubElement(n_el, "notations")
-                        art = ET.SubElement(notations, "articulations")
-                        ET.SubElement(art, "accent")
-                    if ev.get("slide"):
-                        if notations is None:
+                    if kind == "note" and is_first_sub and c_idx == 0:
+                        notations = None
+                        if ev.get("accent"):
                             notations = ET.SubElement(n_el, "notations")
-                        ET.SubElement(notations, "slide", type="start")
-                    if ev.get("label"):
-                        lyr = ET.SubElement(n_el, "lyric", number="1")
-                        ET.SubElement(lyr, "syllabic").text = "single"
-                        ET.SubElement(lyr, "text").text = str(ev["label"])
+                            art = ET.SubElement(notations, "articulations")
+                            ET.SubElement(art, "accent")
+                        if ev.get("slide"):
+                            if notations is None:
+                                notations = ET.SubElement(n_el, "notations")
+                            ET.SubElement(notations, "slide", type="start")
+                        if ev.get("label"):
+                            lyr = ET.SubElement(n_el, "lyric", number="1")
+                            ET.SubElement(lyr, "syllabic").text = "single"
+                            ET.SubElement(lyr, "text").text = str(ev["label"])
 
     xml_str = _prettify_xml(score)
     with open(out_xml, "w", encoding="utf-8") as f:
@@ -553,10 +561,12 @@ def write_midi(events, bpm=100.0, percussion=False, out_mid="transcribed.mid"):
     for ev in events:
         t_on = max(0, int(round(ev["start_sec"] / sec_per_tick)))
         t_off = max(t_on + 24, int(round((ev["start_sec"] + ev["dur_sec"]) / sec_per_tick)))
-        note = int(np.clip(ev["midi"], 21, 108))
         vel = int(np.clip(ev.get("velocity", 90), 1, 127))
-        msgs.append((t_on, 1, bytes([0x90 | channel, note, vel])))
-        msgs.append((t_off, 0, bytes([0x80 | channel, note, 0])))
+        midis = ev["chord_midis"] if (not percussion and ev.get("chord_midis")) else [ev["midi"]]
+        for m in midis:
+            note = int(np.clip(m, 21, 108))
+            msgs.append((t_on, 1, bytes([0x90 | channel, note, vel])))
+            msgs.append((t_off, 0, bytes([0x80 | channel, note, 0])))
 
     msgs.sort(key=lambda x: (x[0], x[1]))
 

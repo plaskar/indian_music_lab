@@ -1,0 +1,263 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{textcomp}
+\usepackage{mathpazo}
+\usepackage[scaled=0.92]{helvet}
+\renewcommand{\ttdefault}{txtt}
+\usepackage{amsmath,amssymb}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{parskip}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=ink2,citecolor=ink2,urlcolor=ink2]{hyperref}
+
+\definecolor{ink}{HTML}{1A1D24}
+\definecolor{ink2}{HTML}{1554A1}
+\definecolor{teal}{HTML}{137A6E}
+\definecolor{plum}{HTML}{6A3FA0}
+\definecolor{muted}{HTML}{5E6573}
+\definecolor{rulecol}{HTML}{D6DBE4}
+\definecolor{band}{HTML}{F2F4F8}
+\definecolor{cMel}{HTML}{D4E6FC}
+\definecolor{cChd}{HTML}{D4F2EC}
+\definecolor{cBor}{HTML}{E9DDF9}
+\definecolor{cTih}{HTML}{FCE8BE}
+\color{ink}
+
+\setlist{itemsep=2pt,topsep=2pt}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\renewcommand{\arraystretch}{1.16}
+\newcommand{\fn}[1]{\texttt{#1}}
+\newcommand{\sw}[1]{\texttt{#1}}
+\newcommand{\up}{\textquotesingle}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  columns=fullflexible,
+  keepspaces=true,
+  upquote=true,
+  frame=leftline,
+  framerule=1.6pt,
+  rulecolor=\color{ink2},
+  framesep=8pt,
+  xleftmargin=10pt,
+  aboveskip=6pt,
+  belowskip=6pt,
+  showstringspaces=false
+}
+
+\title{\vspace{-1.6cm}\bfseries Algorithmic Raga Improvisation with Shakti-Inspired Harmony\\
+\large Architecture, Musical Rules, Attribution, and Literature Basis in Indian Music Lab}
+\author{Indian Music Lab Documentation (Gemini Extensions)}
+\date{31 December 2026\vspace{-0.3cm}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document explains how the current Indian Music Lab improviser constructs a complete Hindustani or Carnatic guitar piece given a \emph{raga}, a \emph{tala}, a tempo (\fn{bpm}), a cycle count (\fn{cycles}), a root (\fn{sa}), and expressive controls (\fn{density}, \fn{adventure}, \fn{chords}, \fn{seed}). It explicitly separates the pre-existing monophonic improvisation engine authored earlier in this repository~\cite{prior_improv_note} from the newer Shakti-inspired modal harmony, Western pitch spelling, polyphonic tablature/score export, and multi-string synthesis extensions. Every musical heuristic is traced to the Indian musicological, modal-jazz, and computer-music literature that informs it.
+\end{abstract}
+
+% ==============================================================================
+\section{Provenance and Honest Attribution}
+% ==============================================================================
+Software in this repository was developed incrementally across multiple contributions. To avoid misattributing pre-existing work, Table~\ref{tab:attribution} separates what was already designed and implemented in the repository before our edits from what was newly added or modified.
+
+\begin{table}[!ht]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}lLL@{}}
+\toprule
+\textbf{Subsystem} & \textbf{Pre-existing work (original repo / Claude~\cite{prior_improv_note})} & \textbf{Additions \& changes (Gemini)} \\
+\midrule
+Melodic composer & Directional arohana/avarohana ladders, backwards phrase construction (\fn{\_line\_to}), 9 shapes \& paltas, syncopated 3-pulse rhythmic cells, candidate scoring (\fn{\_choose\_phrase}), energy arc, motif/mukhda/tihai planning in \fn{code/improvised\_raga.py} and Carnatic adaptation in \fn{website/carnatic\_improv.py}. & Extended both \fn{generate\_improvisation} and \fn{generate\_carnatic\_improvisation} with a \fn{chords} flag, voice-leading bridge (\fn{\_nearest\_scale\_pitch}), Western \fn{note\_name} annotations on every event, and interleaved Shakti chordal events. \\
+\addlinespace
+Modal harmony & None (original engine was strictly monophonic). & Created \fn{code/shakti\_chords.py}: 30 acoustic-guitar chord templates, raga-compatibility + modal-interchange palette builder (\fn{build\_raga\_chord\_palette}), weighted chord selector (\fn{pick\_shakti\_chord}), and backtracking 6-string voicing solver (\fn{find\_chord\_voicing}). \\
+\addlinespace
+Western notation & MusicXML 12-TET pitch spelling in \fn{code/audio\_to\_musescore.py}. & Raga- and root-aware Western pitch spelling (\fn{midi\_to\_western\_note}) and the synchronized \textbf{Live Note Flow} view in the web UI. \\
+\addlinespace
+Synthesis & Single-string Extended Karplus--Strong pluck (\fn{pluck\_string}), meend pitch-glide resampling, body filters, room convolution, and tanpura drone in \fn{render\_guitar}. & Added multi-string strum synthesis (\fn{roll}, \fn{down}, \fn{up}) with inter-string timing spread, dynamic string balancing, and slice-safe mixing for chord events. \\
+\addlinespace
+Tab \& scores & Viterbi dynamic-programming single-note guitar fingering in \fn{code/guitar\_tab.py}; monophonic MusicXML/MIDI writers in \fn{code/audio\_to\_musescore.py}. & Vertical multi-string chord rendering + flowing chord headers in \fn{code/guitar\_tab.py}; polyphonic \fn{<chord/>} stacks in MusicXML and simultaneous chord notes in MIDI. \\
+\bottomrule
+\end{tabularx}
+\caption{Explicit credit split between pre-existing project components and newly added extensions.}
+\label{tab:attribution}
+\end{table}
+
+All melodic improvisation mechanics from \fn{code/improvised\_raga.py} are rule-based heuristics grounded in standard music theory rather than copied from an external codebase or trained ML model; their original design is documented in the sibling note \fn{notes/improvisation/improv.tex}~\cite{prior_improv_note}.
+
+% ==============================================================================
+\section{End-to-End Pipeline: From Parameters to Piece}
+% ==============================================================================
+Given user inputs $(\text{raga}, \text{tala}, \text{cycles}, \text{bpm}, \text{sa}, \text{density}, \text{adventure}, \text{chords}, \text{seed})$, composition proceeds through four stages (Figure~\ref{fig:arch}):
+\begin{enumerate}
+  \item \textbf{Time-grid \& scale setup:} Convert \fn{tala} and \fn{bpm} into a 16th-note step grid, and parse \fn{raga} into ascending/descending pitch ladders, resting weights, and (if \fn{chords=True}) a playable 3-pool guitar chord palette.
+  \item \textbf{Macro-form composition:} Emit (a) the plain \emph{arohana}/\emph{avarohana} scale, (b) pre-composed recurring materials (motif, \emph{mukhda} refrain, and \emph{tihai}/\emph{korvai}), (c) \fn{cycles} improvised cycles driven by an energy curve with interleaved Shakti chords, and (d) a closing \emph{sam} resolution.
+  \item \textbf{Playability \& notation projection:} Compute Western pitch names, solve ergonomic 6-string guitar fingerings (Viterbi DP for melody, backtracking for chords), and emit ASCII tablature, MusicXML~4.0, and Standard MIDI.
+  \item \textbf{Audio rendering:} Synthesize single notes (with optional \emph{meend} glides) and strummed chords via Extended Karplus--Strong, convolve with body/room filters, and mix with a tanpura/tambura drone.
+\end{enumerate}
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[
+  every node/.style={font=\footnotesize},
+  box/.style={draw=rulecol,line width=0.8pt,rounded corners=3pt,align=center,inner sep=5pt,minimum height=1.25cm},
+  ar/.style={-{Stealth[length=5pt]},line width=0.8pt,color=muted}
+]
+\node[box,fill=band] (in) {\textbf{Inputs}\\raga, tala, sa\\cycles, bpm\\density, adventure\\chords, seed};
+\node[box,fill=cMel,right=0.45cm of in] (mel) {\textbf{Melodic Engine}\\ladders, cells,\\backwards walk,\\energy arc};
+\node[box,fill=cChd,below=0.45cm of mel] (chd) {\textbf{Shakti Harmony}\\raga + borrowed\\palette \& 6-str\\voicing solver};
+\node[box,fill=band,right=0.55cm of mel] (ev) {\textbf{Event Timeline}\\melody notes\\+ strummed\\chords};
+\node[box,fill=cTih,above right=-0.1cm and 0.55cm of ev] (tab) {\textbf{Web \& Tab}\\Swar/Note Flow\\Viterbi + Chord Tab};
+\node[box,fill=cBor,right=0.55cm of ev] (syn) {\textbf{Audio Synth}\\KS Pluck + Strum\\+ Drone (.wav)};
+\node[box,fill=cMel,below right=-0.1cm and 0.55cm of ev] (sco) {\textbf{Score Export}\\Polyphonic\\MusicXML \& MIDI};
+\draw[ar] (in) -- (mel);
+\draw[ar] (in) |- (chd);
+\draw[ar] (chd) -- (mel);
+\draw[ar] (mel) -- (ev);
+\draw[ar] (ev.east) -- (tab.west);
+\draw[ar] (ev.east) -- (syn.west);
+\draw[ar] (ev.east) -- (sco.west);
+\end{tikzpicture}
+\caption{System architecture showing how the pre-existing melodic engine interacts with the Shakti chord engine and downstream renderers.}
+\label{fig:arch}
+\end{figure}
+
+% ==============================================================================
+\section{Step-by-Step Construction Given \texttt{cycles}, \texttt{bpm}, \texttt{raga}, and \texttt{tala}}
+% ==============================================================================
+
+\subsection{Time Grid and Tala Partitioning}
+Every beat (\emph{matra} in Hindustani talas, \emph{akshara} in Carnatic talas) is subdivided into $S = 4$ sixteenth-note steps, matching MusicXML \fn{DIVISIONS = 4}:
+\[
+  \Delta t = \frac{60}{\text{bpm} \cdot 4} \text{ seconds per step}, \qquad
+  L_{\text{cycle}} = 4 \sum_{i} v_i \text{ steps per cycle},
+\]
+where $(v_1, v_2, \dots)$ is the tala's \emph{vibhag} or \emph{anga} grouping (e.g., $4+4+4+4$ for Teental giving $L_{\text{cycle}}=64$; $2+3+2+3$ for Jhaptal giving $L_{\text{cycle}}=40$; $4+2+2$ for Adi Tala giving $L_{\text{cycle}}=32$).
+
+Because very short subdivisions (such as Jhaptal's 2-matra vibhags) leave too little space for a musical phrase, \fn{\_phrase\_blocks} merges consecutive vibhags until each block has at least 3 beats ($\ge 12$ steps). Thus Teental yields blocks $[16,16,16,16]$ and Jhaptal yields $[20,20]$. Beat-1 of every vibhag is recorded in \fn{vibhag\_starts} (or \fn{anga\_starts}) so accents reinforce the tala's clapped/waved metric landmarks~\cite{clayton2000time}.
+
+\subsection{Raga Grammar: Ladders, Resting Notes, and Pakad}
+From \fn{code/hindustani\_ragas.py} or \fn{code/carnatic\_ragas.py}, pitches are encoded as semitones relative to Sa ($0 = \sw{S}$, $4 = \sw{G}$, $7 = \sw{P}$, $12 = \sw{S\up}$, $-1 = \sw{N.}$), bounded to the comfortable guitar register $[\text{LOWEST}, \text{HIGHEST}] = [-5, 16]$ (mandra Pa to taar Ga). Following standard Hindustani and Carnatic raga grammar~\cite{bor1999raga,kaufmann1968north,kaufmann1976south,sambamoorthy1964south}:
+\begin{itemize}
+  \item \textbf{Asymmetric ladders:} \fn{\_raga\_scale} builds separate \fn{up} (\emph{arohana}) and \fn{down} (\emph{avarohana}) pitch ladders extended across octaves without filling skipped (\emph{varjit}) swaras. For instance, in Yaman, upward motion skips \sw{P} while downward motion includes it; in Bhimpalasi, \sw{R} and \sw{D} appear only in descent.
+  \item \textbf{Resting-note gravity:} Phrases end preferentially on structurally important swaras (\emph{nyasa} / resting tones): \emph{vadi} (weight $2.0$), \emph{samvadi} ($1.5$), \sw{S} ($1.0$), and \sw{P} ($1.0$, if present in the raga). In Carnatic mode, the raga's \emph{jeeva swaras} supply these target weights.
+  \item \textbf{Signature phrase:} The raga's \emph{pakad} (Hindustani) or \emph{sanchara} (Carnatic) provides the opening theme in cycle~0 and the closing cadence material for the \emph{tihai}/\emph{korvai}.
+\end{itemize}
+
+\subsection{Rhythm-First Phrase Generation and Backwards Melodic Walk}
+As detailed in~\cite{prior_improv_note}, each melodic phrase is built in two decoupled stages:
+\begin{enumerate}
+  \item \textbf{Syncopated rhythmic grouping (\fn{\_make\_rhythm}):} With probability $\text{syncopation} = 0.3 + 0.6 \cdot \text{adventure}$, a block of length $L$ is partitioned into cross-rhythmic 3-step (or 6-step) accent groups (such as $3+3+2$, $3+3+3+3+4$, or $6+6+4$), creating rhythmic tension against the 4-step matra—a hallmark of both Hindustani \emph{layakari}~\cite{clayton2000time} and Carnatic \emph{nadai}/\emph{gati} phrasing~\cite{sambamoorthy1964south}. Otherwise, straight 8- and 4-step groups are used. Each group is filled from a curated cell dictionary \fn{\_CELLS} weighted exponentially around the target note rate $r$:
+  \[
+    w(c) = \exp\!\left(-12\left|\frac{|c|}{\text{size}(c)} - r\right|\right).
+  \]
+  The final group is always a single held note so every phrase lands cleanly.
+  \item \textbf{Melodic contours, paltas, and backwards search (\fn{\_line\_to}, \fn{\_choose\_phrase}):} Nine contour templates (\fn{arch}, \fn{valley}, \fn{rise}, \fn{fall}, \fn{hover}, \fn{zigzag\_up}, \fn{zigzag\_down}, \fn{palta\_up}, \fn{palta\_down}) convert the rhythm into scale-step intervals. \emph{Paltas} (classical sequential patterns such as \sw{N D P, D P M, P M G}) stay on a single ladder throughout so the step back up merely restarts the sequence. For every candidate resting note in the current register and every shape, \fn{\_line\_to} walks \emph{backwards} from the landing note, rejecting candidates that exit the register or ladder. Surviving candidates are scored by resting-note weight, proximity to register midpoint, voice-leading smoothness to the preceding and following notes, repetition penalties, an energy bonus for paltas ($+1.5\cdot\text{energy}$), and Gaussian noise $\mathcal{N}(0, 0.9^2)$ so different seeds explore competing valid lines.
+\end{enumerate}
+
+\subsection{Macro-Form, Energy Arc, and Tihai / Korvai Arithmetic}
+Given \fn{cycles} $= N$, the piece unfolds across four formal sections:
+\begin{enumerate}
+  \item \textbf{Scale statement:} Plain \emph{arohana} followed by \emph{avarohana} at one note per matra, padded to complete whole tala cycles so improvisation begins cleanly on \emph{sam}.
+  \item \textbf{Pre-composed recurring materials:}
+  \begin{itemize}
+    \item \emph{Motif:} An 8-step $3+3+2$ rhythm and contour shape stored abstractly so it can be transposed across scale degrees and answered across cycles.
+    \item \emph{Refrain (mukhda):} An 8- or 12-step closing phrase ending on the \emph{vadi} at the next cycle's \emph{sam}.
+    \item \emph{Tihai / Korvai:} Placed in the last 1--2 blocks (total span $L_T$) of the final cycle, solving $3p + 2g = L_T$ with $p = 2\lfloor L_T/8 \rfloor$ and period $p+g = (L_T - p)/2$ (e.g., $p=8, g=4$ in Teental's 32-step half-cycle), using the tail of the \emph{pakad}/\emph{sanchara} so the third repetition's final \sw{S} lands squarely on the final \emph{sam}~\cite{clayton2000time}.
+  \end{itemize}
+  \item \textbf{Improvised cycles ($c = 0, \dots, N-1$):} The climax is placed at $c^\star = \max(1, \mathrm{round}(0.7(N-1)))$. A piecewise-linear energy curve rises from $0.1$ at $c=0$ to $1.0$ at $c^\star$, then eases to $0.4$ at $c=N-1$. Energy simultaneously drives tempo-bounded density, register floor, and register ceiling:
+  \[
+    r(c) = \min\!\big(1,\, 10\,\Delta t,\; (0.2 + 0.65\,E(c))(0.5 + \text{density})\big),
+  \]
+  \[
+    \text{low}(c) = \mathrm{round}(-5 + 9\,E(c)), \qquad
+    \text{high}(c) = \mathrm{round}\!\big(7 + E(c)(5 + 4\cdot\text{adventure})\big).
+  \]
+  Cycle~0 states the \emph{pakad}/\emph{sanchara} cleanly (like an instrumental \emph{gat} or \emph{pallavi}); cycles $1 \dots c^\star-1$ develop the motif, free phrases, and Shakti chords; cycle $c^\star-1$ replaces the refrain with a climb to \sw{S\up}; cycle $c^\star$ peaks in the upper register; and cycle $N-1$ returns downward into the closing \emph{tihai}/\emph{korvai}.
+  \item \textbf{Final Sam:} A 4-matra closing tonic resolution (a rolled tonic guitar chord when \fn{chords=True}, or solo \sw{S} when \fn{chords=False}).
+\end{enumerate}
+
+% ==============================================================================
+\section{Shakti-Inspired Modal Harmony (\texttt{code/shakti\_chords.py})}
+% ==============================================================================
+
+\subsection{Musical Inspiration: John McLaughlin, L. Shankar, and Modal Jazz}
+Classical Indian music is traditionally non-harmonic: melody unfolds against an unchanging \sw{S}--\sw{P} tanpura drone rather than functional Western V--I progressions~\cite{bor1999raga}. In the 1970s acoustic ensemble \textbf{Shakti}, guitarist John McLaughlin bridged this divide alongside Carnatic violinist L.~Shankar, tabla virtuoso Zakir Hussain, and ghatam master T.~H. ``Vikku'' Vinayakram~\cite{shakti1976live,shakti1976handful,shakti1977natural}. Rather than imposing functional tonic--subdominant--dominant modulations that would contradict the drone, McLaughlin's acoustic accompaniment relies on four modal-jazz devices codified in Western modal harmony texts~\cite{russell1953lydian,levine1995jazz,miller1996modal}:
+\begin{itemize}
+  \item \textbf{Pedal-point slash chords:} Moving upper-structure triads over an open \sw{S} bass pedal—for example, \sw{E/D} ($\mathrm{II/I}$, Lydian shimmer in Yaman/Kalyani), \sw{A/D} ($\mathrm{V/I}$), \sw{C/D} ($\flat\mathrm{VII/I}$), \sw{Gm/D} ($\mathrm{iv/I}$), or \sw{Eb/D} ($\flat\mathrm{II/I}$, Phrygian/Bhairav tension).
+  \item \textbf{Quartal and open acoustic voicings:} Chords stacked in fourths and ninths (\sw{9sus4}, \sw{m11}, \sw{add9}, \sw{6/9}, \sw{maj7\#11}) that exploit open guitar strings and leave harmonic space for the melodic line~\cite{levine1995jazz,miller1996modal}.
+  \item \textbf{Modal interchange (outside-raga color chords):} Brief, controlled excursions 1--2 pitch classes outside the raga over the \sw{S} pedal—such as borrowing $\flat\mathrm{VII/I}$ (\sw{C/D}) or $\mathrm{iv/I}$ (\sw{Gm/D}) inside a bright Lydian/Ionian raga, or flashing a Lydian \sw{II/I} or melodic-minor \sw{m(maj7)} color inside a minor raga—before resolving back into an in-raga tonic chord~\cite{miller1996modal}.
+  \item \textbf{Call-and-response rhythmic comping:} Punctuating fast single-note runs with syncopated down- and up-strummed chord stabs and rolled blooms on metric landmarks (\emph{sam}).
+\end{itemize}
+
+\subsection{Three-Pool Raga Palette Construction}
+\fn{code/shakti\_chords.py} stores 30 acoustic-guitar chord templates expressed in semitones above a guitar-friendly root $r_0$ ($r_0 = \text{sa\_midi} - 12$ when $\text{sa\_midi} \ge 57$ so chords remain in the warm acoustic body register even for high shrutis like \sw{C4} or \sw{D4}). For any Hindustani or Carnatic raga with pitch-class set $R \subseteq \{0,\dots,11\}$ and \emph{vadi} $v$, \fn{build\_raga\_chord\_palette} evaluates every template:
+\begin{enumerate}
+  \item \textbf{Guitar playability filter:} \fn{find\_chord\_voicing} runs a backtracking search over standard tuning (\sw{E A D G B e}) requiring distinct strings, strictly ordered pitch-to-string assignment, fret $\le 15$, and fretted-finger span $\le 4$ frets, scoring candidates by low-neck comfort, compactness, and open-string bonus ($-0.65$ per open string). Unplayable shapes are discarded or octave-shifted.
+  \item \textbf{Compatibility classification:} Let $k = |\text{pcs}(C) \setminus R|$ be the number of pitch classes outside the raga:
+  \begin{itemize}
+    \item $k = 0$: placed in the \textbf{tonic} pool (for \emph{sam} blooms and final resolution) or \textbf{color} pool (for in-raga modal movement).
+    \item $1 \le k \le 2$: admitted to the \textbf{borrowed} pool only if $|\text{pcs}(C) \cap R| \ge 2$, the chord anchors on \sw{S} or contains the \emph{vadi}, and jarring stylistic clashes are excluded (e.g., $\flat 9$ tonics are withheld from bright major ragas lacking komal \sw{r}, and \sw{m(maj7)} is withheld from major-third ragas).
+  \end{itemize}
+\end{enumerate}
+
+Table~\ref{tab:palettes} lists example palettes automatically generated for Sa = \sw{D3} across contrasting ragas.
+
+\begin{table}[!ht]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}lLLL@{}}
+\toprule
+\textbf{Raga (Sa = D3)} & \textbf{In-Raga Tonic} & \textbf{In-Raga Color} & \textbf{Borrowed Shakti Colors (sample)} \\
+\midrule
+Yaman / Kalyani & \sw{Dmaj7\#11}, \sw{D13\#11}, \sw{Dmaj7}, \sw{Dadd9} & \sw{E/D}, \sw{A/D}, \sw{F\#m7}, \sw{Bm7} & \sw{C/D}, \sw{D9sus4}, \sw{G6/D}, \sw{D9} \\
+Bhairav / Mayamalavagowla & \sw{D(b9)}, \sw{Dmaj7(b9)}, \sw{Dmaj7} & \sw{Eb/D}, \sw{Ebmaj7}, \sw{Gm/D}, \sw{Dsus4} & \sw{Dadd9}, \sw{A/D}, \sw{Dmaj7\#11} \\
+Malkauns & \sw{Dm11} & \sw{Bb/D}, \sw{Gm7/D}, \sw{Gm/D} & \sw{C/D}, \sw{Dsus4}, \sw{G6/D} \\
+Darbari Kanada & \sw{Dm9}, \sw{Dm11}, \sw{Dm(add9)}, \sw{Dm7} & \sw{C/D}, \sw{Bb/D}, \sw{Gm/D}, \sw{D9sus4} & \sw{E/D}, \sw{Dm(maj7)}, \sw{Dadd9} \\
+Bhairavi / Todi & \sw{Dm7}, \sw{Dm11} & \sw{Eb/D}, \sw{Ebmaj7}, \sw{Bb/D}, \sw{Gm/D} & \sw{Dadd9}, \sw{G6/D}, \sw{Dm(maj7)} \\
+\bottomrule
+\end{tabularx}
+\caption{Sample automatically derived chord palettes for Sa = \sw{D3}. Every chord is verified playable within a 4-fret span on standard tuning.}
+\label{tab:palettes}
+\end{table}
+
+\subsection{How Chords Are Interleaved with Melodic Lines}
+To preserve the primacy of raga melody (mirroring L.~Shankar's violin leading while McLaughlin punctuates and supports), chords are never placed inside the opening scale, \emph{pakad}/\emph{sanchara} quote, \emph{motif} block, or closing \emph{tihai}/\emph{korvai}, and two chord-only blocks never occur consecutively. Instead, chords enter in four structured ways:
+\begin{enumerate}
+  \item \textbf{Sam Harmonic Bloom:} At the start of cycles $c \ge 1$ (especially at the climax), instead of holding a bare \fn{sam\_note}, the improviser blooms into a tonic/color chord weighted ($\times 2.8$) toward voicings that contain $\text{sam\_note} \bmod 12$, rolled across the strings.
+  \item \textbf{Style A — Comping Stab + Melodic Answer:} On longer blocks ($L \ge 12$ steps), the first 4 or 6 steps play a down-strummed color/borrowed chord (optionally answered by a quick 2-step syncopated up-strum tonic stab), and the remaining steps immediately launch a melodic run whose starting pitch connects smoothly via \fn{\_nearest\_scale\_pitch} from the chord's top voice.
+  \item \textbf{Style B — Call-and-Response Harmonic Interlude:} On a free block ($L \ge 8$), a borrowed or color chord (selected with probability scaling with \fn{adventure}) resolves to an in-raga tonic or color chord in a 2-hit or syncopated 3-hit Shakti strumming pattern (\fn{roll} $\to$ \fn{up} $\to$ \fn{down}), letting harmony breathe between two fast melodic lines.
+  \item \textbf{Final Sam Resolution:} The piece closes on a slow-rolled in-raga tonic chord held for 4 matras.
+\end{enumerate}
+
+% ==============================================================================
+\section{Western Pitch Spelling, Guitar Tablature, and Synthesis}
+% ==============================================================================
+
+\subsection{Raga- and Root-Aware Western Pitch Spelling}
+For the \textbf{Live Note Flow} tab, \fn{pitch\_class\_name} maps each relative semitone $r \in \{0,\dots,11\}$ to its canonical diatonic letter step above Sa ($0\mapsto 0$, $1,2\mapsto 1$, $3,4\mapsto 2$, $5,6\mapsto 3$, $7\mapsto 4$, $8,9\mapsto 5$, $10,11\mapsto 6$). Starting from Sa's letter name, it computes the exact accidental $\{-1,0,+1\}$ while automatically falling back to clean chromatic spelling when sharp roots (such as \sw{C\#3}) would produce double accidentals or white-key enharmonics (\sw{E\#}, \sw{B\#}, \sw{Cb}, \sw{Fb}). Thus Yaman in D spells cleanly as \sw{D E F\# G\# A B C\#}, while Bhairav in D spells as \sw{D Eb F\# G A Bb C\#}.
+
+\subsection{Playable Guitar Tablature (Viterbi DP + Chord Backtracking)}
+Single-note fingerings in \fn{code/guitar\_tab.py} follow the classic optimum-path dynamic programming formulation of Sayegh~\cite{sayegh1989fingering}: a Viterbi pass finds the minimum-cost sequence of $(\text{string}, \text{fret})$ states balancing lower-neck comfort, fret-shift penalties, string skips, and same-string constraints for \emph{meend} slides. For chord events, \fn{assign\_fingerings} invokes \fn{find\_chord\_voicing} anchored to the neighboring melodic fret, and \fn{events\_to\_tab\_data} renders all chord tones vertically in the same rhythmic column with flowing chord symbols in the header row.
+
+\subsection{Synthesis Model and Known Timbral Limitations}
+Audio rendering in \fn{code/improvised\_raga.py} uses the \textbf{Extended Karplus--Strong} physical model~\cite{karplus1983digital,jaffe1983extensions}: a pluck-position comb excitation ($1/7$ of string length) plus velocity-filtered noise circulates through a delay line with fractional-delay interpolation, frequency-dependent damping, and 60\,dB/4\,s decay, followed by two Butterworth body-resonance bands and exponential room convolution. Chord events layer one Karplus--Strong string per chord tone with 11--28\,ms inter-string strum spreads (\fn{up}, \fn{down}, \fn{roll}) and $0.72/\sqrt{M}$ gain normalization, tuned in 12-TET relative to $f_{\text{Sa}}$ so fretted intervals blend cleanly without beating.
+
+While zero-dependency and lightweight, pure Karplus--Strong synthesis lacks the transient woodiness, dynamic body impulse responses, and finger-noise realism of multi-sampled acoustic guitars. For studio-quality playback, the exported \fn{.musicxml} and \fn{.mid} files can be rendered through multi-sampled libraries such as \emph{MuseScore General} (MIT-licensed SF2/SF3 SoundFont) via FluidSynth or in-browser WebAssembly synthesizers (e.g., SpessaSynth), or opened directly in MuseScore~4 with MuseSounds.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
